@@ -1,0 +1,177 @@
+/* Phone layout.
+   The desktop build assumes a wide screen: a fixed 236px sidebar beside the
+   content. On a phone that leaves a column of text about 150px wide, which is
+   unusable. Below 860px the sidebar becomes a drawer that slides in from the
+   reading side, the content takes the whole width, and wide tables scroll
+   sideways inside their own card instead of breaking the page. */
+
+.nav-toggle,
+.nav-scrim {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .shell {
+    display: block;
+  }
+
+  /* ---- sidebar becomes a drawer ---- */
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    inset-inline-start: 0;
+    width: min(78vw, 290px);
+    height: 100dvh;
+    z-index: 60;
+    transform: translateX(-101%);
+    transition: transform 0.18s ease;
+    border-inline-end: 1px solid var(--line);
+    box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  html[dir='rtl'] .sidebar {
+    transform: translateX(101%);
+  }
+  body.nav-open .sidebar {
+    transform: none;
+  }
+  body.nav-open {
+    overflow: hidden;
+  }
+  .nav-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 55;
+    background: rgba(0, 0, 0, 0.55);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.18s ease;
+  }
+  body.nav-open .nav-scrim {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    flex: 0 0 auto;
+    border-radius: 9px;
+    border: 1px solid var(--line2);
+    background: var(--panel2);
+    color: var(--txt);
+    font-size: 17px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .nav-toggle:active {
+    background: var(--line);
+  }
+  .nav-item {
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+
+  /* ---- top bar ---- */
+  .topbar {
+    position: sticky;
+    top: 0;
+    padding: 10px 12px;
+    padding-top: calc(10px + env(safe-area-inset-top));
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .topbar > div:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .topbar h1 {
+    font-size: 16px;
+    line-height: 1.25;
+  }
+  .sub {
+    font-size: 11.5px;
+  }
+  .topbar-actions {
+    width: 100%;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .lang-switch {
+    margin-inline-end: 0;
+  }
+  .lang-switch a {
+    padding: 5px 10px;
+  }
+
+  /* ---- content ---- */
+  .content {
+    padding: 14px 12px calc(40px + env(safe-area-inset-bottom));
+  }
+  .kpi-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+  }
+  .kpi {
+    padding: 10px 11px;
+  }
+  .kpi-value {
+    font-size: 17px;
+  }
+  .grid-2,
+  .grid-3,
+  .grid-23 {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .card-head {
+    padding: 12px 13px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .card-body {
+    padding: 12px 13px;
+  }
+  .filter-bar {
+    gap: 8px;
+  }
+  .filter-bar .field {
+    min-width: 0;
+    flex: 1 1 140px;
+  }
+  .filter-bar .btn {
+    flex: 0 0 auto;
+  }
+  table {
+    font-size: 12px;
+  }
+  th,
+  td {
+    padding: 7px 8px;
+  }
+  .tbl-wrap {
+    -webkit-overflow-scrolling: touch;
+  }
+  .field input,
+  .field select,
+  .field textarea {
+    font-size: 16px; /* below 16px a phone zooms the page on focus */
+  }
+  .btn {
+    padding: 9px 13px;
+  }
+  .btn-sm {
+    padding: 6px 10px;
+  }
+}
+
+@media (max-width: 420px) {
+  .kpi-grid {
+    grid-template-columns: 1fr;
+  }
+}

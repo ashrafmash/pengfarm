@@ -1,0 +1,21 @@
+{
+  "name": "pengfarm",
+  "version": "6.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Cattle fattening farm ERP — phone build (offline PWA, data on the device)",
+  "license": "MIT",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "serve": "node scripts/serve.mjs",
+    "test": "node tests/smoke.mjs"
+  },
+  "dependencies": {
+    "hono": "^4.13.28",
+    "sql.js": "^1.13.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "puppeteer-core": "^23.11.1"
+  }
+}

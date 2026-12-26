@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<base href="/pengfarm/">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Pengfarm — إدارة مزرعة التسمين</title>
+<meta name="theme-color" content="#0e1116">
+<meta name="description" content="إدارة مزرعة تسمين: الحيوانات والأوزان والأعلاف والبيطري والمشتريات والمبيعات وسندات الخزينة وتوزيع التكاليف والدفاتر. يشتغل على التليفون ومن غير إنترنت.">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Pengfarm">
+<link rel="stylesheet" href="static/fonts.css">
+<link rel="stylesheet" href="static/app.css">
+<link rel="stylesheet" href="static/mobile.css">
+<style>
+  html,body{margin:0;height:100%;background:#0e1116;color:#e8ecf2;
+    font-family:'Inter',-apple-system,'Segoe UI',sans-serif}
+  #boot{position:fixed;inset:0;display:grid;place-items:center;padding:24px;text-align:center;
+    background:radial-gradient(circle at 50% 0%,#1b2432 0%,#0e1116 60%)}
+  .boot-card{max-width:420px}
+  .boot-mark{width:64px;height:64px;margin:0 auto 18px;border:1px solid #c8a45c;border-radius:14px;
+    color:#c8a45c;font-weight:700;font-size:24px;letter-spacing:.06em;display:grid;place-items:center}
+  #boot h1{font-size:17px;font-weight:600;margin:0 0 6px}
+  #boot p{margin:0;color:#8b97a8;font-size:13px;line-height:1.6}
+  .boot-dots{margin-top:18px;display:flex;gap:6px;justify-content:center}
+  .boot-dots span{width:6px;height:6px;border-radius:50%;background:#c8a45c;opacity:.25;
+    animation:pulse 1.2s infinite}
+  .boot-dots span:nth-child(2){animation-delay:.2s}
+  .boot-dots span:nth-child(3){animation-delay:.4s}
+  @keyframes pulse{0%,100%{opacity:.2}50%{opacity:1}}
+  .boot-err{margin-top:14px!important;color:#f2b8b5!important;font-family:'JetBrains Mono',monospace;
+    font-size:12px!important;word-break:break-word}
+  .boot-btn{margin-top:18px;background:#c8a45c;color:#14181f;border:0;border-radius:8px;
+    padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}
+  .boot-failed .boot-dots{display:none}
+  @media (prefers-color-scheme:light){html,body{background:#0e1116;color:#e8ecf2}}
+</style>
+</head>
+<body>
+<div id="boot">
+  <div class="boot-card">
+    <div class="boot-mark">PF</div>
+    <h1>Pengfarm — إدارة مزرعة التسمين</h1>
+    <p>بيفتح قاعدة البيانات على التليفون…</p>
+    <div class="boot-dots"><span></span><span></span><span></span></div>
+  </div>
+</div>
+<noscript><p style="padding:24px;text-align:center">This program needs JavaScript to run.</p></noscript>
+<script type="module" src="static/app.bundle.js"></script>
+</body>
+</html>

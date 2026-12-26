@@ -1,0 +1,31 @@
+import puppeteer from 'puppeteer-core'
+const BASE = process.env.BASE || 'http://localhost:4183/pengfarm/'
+const OUT = process.env.OUT || '/downloads/ar-shell'
+const b = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox'] })
+const p = await b.newPage()
+await p.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+await p.goto(BASE, { waitUntil: 'networkidle2', timeout: 40000 })
+await new Promise((r) => setTimeout(r, 2000))
+console.log('title:', await p.title())
+console.log('lang/dir:', await p.evaluate(() => document.documentElement.lang + '/' + document.documentElement.dir))
+console.log('apple title:', await p.evaluate(() => document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content))
+console.log('name placeholder:', JSON.stringify(await p.evaluate(() => document.querySelector('#name')?.getAttribute('placeholder'))))
+console.log('manifest:', JSON.stringify(await p.evaluate(async () => {
+  const r = await fetch(document.querySelector('link[rel=manifest]').href)
+  const m = await r.json()
+  return { name: m.name, short_name: m.short_name, lang: m.lang, dir: m.dir }
+})))
+await p.screenshot({ path: `${OUT}/setup.png` })
+await p.type('#name', 'أشرف')
+await p.type('#farm', 'مزرعة أشرف')
+await p.type('#email', 'owner@farm.local')
+await p.type('#password', 'farm1234')
+await p.type('#password2', 'farm1234')
+await p.evaluate(() => document.querySelector('form button').click())
+await new Promise((r) => setTimeout(r, 3500))
+console.log('dashboard title:', await p.title())
+await p.evaluate(() => document.querySelector('a[href="/animals"]')?.click())
+await new Promise((r) => setTimeout(r, 1500))
+console.log('animals title:', await p.title())
+await p.screenshot({ path: `${OUT}/animals.png` })
+await b.close()

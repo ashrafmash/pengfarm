@@ -1,0 +1,17 @@
+/* Right-to-left layout for the Arabic interface. Loaded only when dir="rtl". */
+html[dir="rtl"] body{font-family:'Cairo','Inter',system-ui,sans-serif}
+html[dir="rtl"] .sidebar{border-right:0;border-left:1px solid var(--line)}
+html[dir="rtl"] .nav-item.active{box-shadow:inset -2px 0 0 var(--gold)}
+html[dir="rtl"] thead th{text-align:right}
+html[dir="rtl"] .ta-r{text-align:left}
+html[dir="rtl"] .brand-text span,
+html[dir="rtl"] .nav-label,
+html[dir="rtl"] .kpi-label,
+html[dir="rtl"] .card-head h2,
+html[dir="rtl"] thead th{letter-spacing:0;text-transform:none}
+html[dir="rtl"] .brand-text{align-items:flex-start}
+html[dir="rtl"] .kpi-value,
+html[dir="rtl"] .mono{direction:ltr;unicode-bidi:isolate;white-space:nowrap}
+html[dir="rtl"] input,html[dir="rtl"] select,html[dir="rtl"] textarea{text-align:right}
+html[dir="rtl"] .btn .ico{margin-left:0;margin-right:2px}
+html[dir="rtl"] .bar{direction:ltr}
