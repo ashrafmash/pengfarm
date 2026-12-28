@@ -9,6 +9,9 @@ import { allPrefs, getPref, setPref } from '../lib/prefs'
 import { backupDue, backupFileName, dumpAll } from '../lib/backup'
 import { parseBackup, previewBackup, applyBackup, saveSafetyCopy, readSafetyCopy, validateReferences } from '../lib/restore'
 import { getSetting } from '../lib/util'
+import { newRecoveryCode, setRecoveryCode, recoveryState } from '../lib/recovery'
+import { verifyPassword } from '../lib/auth'
+import { input, fields, actions, body as formBody } from '../lib/forms'
 import { LICENCE, RELEASE_DATE, VERSION } from '../lib/version'
 
 const app = new Hono<Env>()
@@ -34,6 +37,7 @@ app.get('/', async (c) => {
   const lastBackup = prefs['backup_last_at'] || ''
   const lastName = prefs['backup_last_name'] || ''
   const due = backupDue(lastBackup, Number(interval) || 0)
+  const recovery = await recoveryState(db)
 
   const paperOpts = (current: string, allowDefault: boolean) =>
     (allowDefault ? `<option value=""${current === '' ? ' selected' : ''}>Automatic (A4, landscape when wide)</option>` : '') +
@@ -96,7 +100,7 @@ app.get('/', async (c) => {
     'About this copy',
     `<div class="split-totals"><span class="muted">Version</span><span>${esc(VERSION)} · released ${esc(RELEASE_DATE)}</span></div>
      <div class="split-totals"><span class="muted">Licence</span><span>${esc(LICENCE)} — free to use, change and pass on, with no warranty</span></div>
-     <div class="split-totals"><span class="muted">Your data</span><span>stays on this computer, in the program folder</span></div>
+     <div class="split-totals"><span class="muted">Your data</span><span>stays on this phone, inside this browser</span></div>
      <p class="hint" style="margin-top:10px">If something looks wrong, download the diagnostics file and send it with a short note of what you were doing. It holds the version, table counts and the last errors — no names, no amounts.</p>
      <div class="actions"><a class="btn" href="/settings/diagnostics">Download diagnostics</a></div>`
   )}
@@ -105,7 +109,19 @@ app.get('/', async (c) => {
     'Your account',
     `<div class="split-totals"><span class="muted">Name</span><span>${esc(user?.name || '')}</span></div>
      <div class="split-totals"><span class="muted">Role</span><span>${esc(user?.role || '')}</span></div>
-     <p class="hint" style="margin-top:10px">Change your email or password with <code>node scripts/set-login.mjs</code> in the program folder.</p>`
+     <div class="split-totals"><span class="muted">Password</span><span>the owner can reset anyone's from the Users screen; yours is changed here with the recovery code below</span></div>
+     <p class="hint" style="margin-top:10px">Forgot it? On the sign-in screen choose <strong>Forgot your password?</strong> and enter the recovery code.</p>`
+  )}
+
+  ${card(
+    'Recovery code',
+    `<p class="hint" style="margin:0 0 12px">The way back in if the password is forgotten. There is no email and no server on this phone, so this code is the only alternative — keep it with your backup file. Only its hash is stored, and it travels inside every backup you download.</p>
+     <div class="split-totals"><span class="muted">Status</span><span>${recovery.configured ? `set ${esc(recovery.setAt.slice(0, 10))}${recovery.email ? ' · ' + esc(recovery.email) : ''}` : 'not set'}</span></div>
+     <form method="post" action="/settings/recovery" style="margin-top:12px">
+       ${fields(input({ name: 'password', label: 'Your current password', type: 'password', required: true, hint: 'Needed so nobody at an unlocked phone can issue themselves a new way in.' }))}
+       ${actions('Issue a new recovery code')}
+     </form>
+     <p class="hint" style="margin-top:10px">A new code cancels the old one immediately.</p>`
   )}
   `
   return c.html(
@@ -420,6 +436,40 @@ app.post('/restore/apply', async (c) => {
       : `The restore stopped: ${e.message}${rollbackError ? `, and putting the farm back also failed: ${rollbackError}` : ''}. A safety copy is on this screen — download it before doing anything else.`
     return c.redirect('/settings/restore?err=' + encodeURIComponent(msg))
   }
+})
+
+// ---------------- issue a new recovery code ----------------
+app.post('/recovery', async (c) => {
+  const db = c.env.DB
+  const user = c.get('user') as any
+  const b = await formBody(c)
+  const password = String(b.password || '')
+  const row = await db.prepare(`SELECT * FROM users WHERE id=?`).bind(user?.uid ?? 0).first<any>()
+  const check = row ? await verifyPassword(password, row.salt, row.password_hash) : { ok: false }
+  if (!row || !check.ok) {
+    return c.redirect('/settings?err=' + encodeURIComponent('That is not your current password, so no new code was issued.'))
+  }
+  const code = newRecoveryCode()
+  await setRecoveryCode(db, row.email, code)
+  await db
+    .prepare(`INSERT INTO audit_log (user_id,user_name,action,entity,entity_id,detail) VALUES (?,?,?,?,?,?)`)
+    .bind(row.id, row.name, 'update', 'recovery_code', row.id, 'new recovery code issued from Settings')
+    .run()
+  return c.html(
+    layout({
+      title: 'Your new recovery code',
+      active: '/settings',
+      subtitle: 'Shown once — write it down now',
+      body: `${card(
+        'Write this down',
+        `<div class="code" style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin:10px 0 18px">
+          ${code.split('-').map((g) => `<b style="font-family:var(--font-mono,monospace);font-size:21px;letter-spacing:.08em;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 14px">${esc(g)}</b>`).join('')}
+        </div>
+        <p class="hint">The previous code no longer works. This one is stored only as a hash, so it cannot be shown again — if you lose it, issue another from here.</p>
+        <div class="actions"><a class="btn btn-primary" href="/settings">Done</a></div>`
+      )}`,
+    })
+  )
 })
 
 app.get('/restore/safety', async (c) => {

@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { seedCoa } from './lib/coa'
 import { createSessionCookie, readSession, clearSession, hashPassword, verifyPassword, type Session } from './lib/auth'
 import { guard as roleGuard, navRoles } from './lib/roles'
-import { getSetting } from './lib/util'
+import { getSetting, esc } from './lib/util'
 import { seedDemoData } from './lib/seed'
 import { layout } from './lib/layout'
 import { btn, page } from './lib/ui'
@@ -30,6 +30,7 @@ import imports from './routes/imports'
 import users from './routes/users'
 import { setApp } from './lib/selfref'
 import { readCookie, writeCookie } from './lib/cookies'
+import { newRecoveryCode, setRecoveryCode, checkRecoveryCode } from './lib/recovery'
 
 export type Bindings = { DB: D1Database; SEED_DEMO?: string }
 
@@ -279,6 +280,7 @@ body{display:grid;place-items:center;min-height:100vh;background:var(--bg);color
     <input id="password" name="password" type="password" value="${demo ? 'farm1234' : ''}" required></div>
   <button class="btn btn-primary" style="width:100%;justify-content:center;padding:10px">Sign in</button>
   <div class="creds">${demo ? 'Demo credentials<br><b>owner@farm.local</b> / <b>farm1234</b>' : ''}</div>
+  <p class="s" style="margin-top:14px;font-size:12.5px"><a href="/recover">Forgot your password?</a> — use the recovery code you saved when this copy was set up.</p>
 </form></body></html>`
 }
 
@@ -445,6 +447,129 @@ app.post('/setup', async (c) => {
     { uid: Number(res.meta.last_row_id), name, role: 'owner', exp: Date.now() + 14 * 864e5 },
     await sessionSecret(c)
   )
+
+  // The recovery code, shown once and stored only as a hash. It is the only way
+  // back in if this password is forgotten, and it lives in the backup file, so
+  // the phone and the backup carry the same key.
+  const code = newRecoveryCode()
+  await setRecoveryCode(c.env.DB, email, code)
+  await c.env.DB
+    .prepare(`INSERT INTO audit_log (user_id,user_name,action,entity,entity_id,detail) VALUES (?,?,?,?,?,?)`)
+    .bind(Number(res.meta.last_row_id), name, 'create', 'recovery_code', Number(res.meta.last_row_id), 'recovery code issued at first run')
+    .run()
+  return c.html(recoveryCodePage(code, name))
+})
+
+// ---------------- the recovery code, shown once ----------------
+function recoveryCodePage(code: string, name: string): string {
+  const groups = code.split('-')
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Your recovery code · Fattening ERP</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+body{display:grid;place-items:center;min-height:100vh;background:var(--bg);color:var(--txt);
+  font-family:var(--font-sans);padding:20px}
+.card2{width:470px;max-width:100%;background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r-lg);padding:28px;box-shadow:var(--sh-2)}
+.card2 h1{font-size:18px;margin:0 0 6px}
+.card2 p.s{color:var(--txt-3);font-size:12.5px;line-height:1.7;margin:0 0 16px}
+.code{display:flex;gap:10px;justify-content:center;margin:18px 0 20px;flex-wrap:wrap}
+.code b{font-family:var(--font-mono,monospace);font-size:21px;letter-spacing:.08em;
+  background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.warn{background:#fff6e5;border:1px solid #f0c36d;border-radius:10px;padding:12px 14px;
+  font-size:12.5px;line-height:1.7;color:#7a5200}
+</style></head><body>
+<div class="card2">
+  <h1>Save your recovery code, ${esc(name)}</h1>
+  <p class="s">This is the only way back in if you forget your password — there is no email and no
+  server on this phone. It is shown once, right now.</p>
+  <div class="code">${groups.map((g) => `<b>${esc(g)}</b>`).join('')}</div>
+  <div class="warn">Write it on paper, or keep it with your backup file. Anyone holding it can set a
+  new password on this copy, so keep it somewhere private. You can issue a new one later from
+  Settings — that cancels this one.</div>
+  <p class="s" style="margin-top:16px">It travels inside every backup file you download: restore that
+  file on a new phone and the same code still works.</p>
+  <a class="btn btn-primary" href="/" style="width:100%;justify-content:center;padding:10px">I have written it down — continue</a>
+</div></body></html>`
+}
+
+// ---------------- recovering a forgotten password ----------------
+function recoverPage(msg = '', email = ''): string {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Recover access · Fattening ERP</title>
+<link rel="stylesheet" href="/static/fonts.css">
+<link rel="stylesheet" href="/static/app.css">
+<style>
+body{display:grid;place-items:center;min-height:100vh;background:var(--bg);color:var(--txt);
+  font-family:var(--font-sans);padding:20px}
+.rec{width:430px;max-width:100%;background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r-lg);padding:28px;box-shadow:var(--sh-2)}
+.rec h1{font-size:18px;margin:0 0 6px}
+.rec p.s{color:var(--txt-3);font-size:12.5px;line-height:1.7;margin:0 0 18px}
+</style></head><body>
+<form class="rec" method="post" action="/recover">
+  <div class="brand" style="border:0;padding:0 0 14px">
+    <div class="brand-mark">PF</div>
+    <div class="brand-text"><strong>Cattle Fattening</strong><span>Farm ERP · Egypt</span></div>
+  </div>
+  <h1>Set a new password</h1>
+  <p class="s">Enter the recovery code you saved when you created this copy, and choose a new password.
+  Nothing is sent anywhere — the check happens on this phone.</p>
+  ${msg ? `<div class="error-box">${esc(msg)}</div>` : ''}
+  <div class="field" style="margin-bottom:12px"><label for="email">Your email (the login)</label>
+    <input id="email" name="email" type="email" value="${esc(email)}" required autofocus></div>
+  <div class="field" style="margin-bottom:12px"><label for="code">Recovery code</label>
+    <input id="code" name="code" type="text" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off"
+      spellcheck="false" style="font-family:var(--font-mono,monospace);letter-spacing:.06em" required></div>
+  <div class="field" style="margin-bottom:12px"><label for="password">New password (8 characters or more)</label>
+    <input id="password" name="password" type="password" minlength="8" required></div>
+  <div class="field" style="margin-bottom:18px"><label for="password2">Repeat the new password</label>
+    <input id="password2" name="password2" type="password" minlength="8" required></div>
+  <button class="btn btn-primary" style="width:100%;justify-content:center;padding:10px" type="submit">Set the new password</button>
+  <p class="s" style="margin-top:14px">No code? Then this copy cannot be opened by password — restore the last
+  backup file, which carries the code with it. <a href="/login">Back to sign in</a></p>
+</form></body></html>`
+}
+
+app.get('/recover', (c) => c.html(recoverPage()))
+
+app.post('/recover', async (c) => {
+  const fd = await c.req.formData()
+  const email = String(fd.get('email') || '').trim().toLowerCase()
+  const code = String(fd.get('code') || '')
+  const password = String(fd.get('password') || '')
+  const password2 = String(fd.get('password2') || '')
+
+  const locked = await loginLocked(c.env.DB, email)
+  if (locked) {
+    return c.html(recoverPage(`Too many wrong attempts. Try again in ${locked} minute${locked === 1 ? '' : 's'}.`, email), 429)
+  }
+  if (password.length < 8) return c.html(recoverPage('The new password must be at least 8 characters.', email), 400)
+  if (password !== password2) return c.html(recoverPage('The two passwords do not match.', email), 400)
+
+  const u = await c.env.DB.prepare(`SELECT * FROM users WHERE email=? AND is_active=1`).bind(email).first<any>()
+  const ok = await checkRecoveryCode(c.env.DB, email, code)
+  if (!u || !ok) {
+    await noteLoginFail(c.env.DB, email)
+    return c.html(recoverPage('That email and recovery code do not open this copy.', email), 401)
+  }
+
+  const salt = (crypto.randomUUID() as string).replace(/-/g, '')
+  const hash = await hashPassword(password, salt)
+  await c.env.DB.prepare(`UPDATE users SET password_hash=?, salt=? WHERE id=?`).bind(hash, salt, u.id).run()
+  await clearLoginFails(c.env.DB, email)
+  await c.env.DB
+    .prepare(`INSERT INTO audit_log (user_id,user_name,action,entity,entity_id,detail) VALUES (?,?,?,?,?,?)`)
+    .bind(u.id, u.name, 'user.recover', 'users', u.id, 'password reset with the recovery code')
+    .run()
+  await createSessionCookie(
+    c,
+    { uid: u.id, name: u.name, role: u.role, exp: Date.now() + 14 * 864e5 },
+    await sessionSecret(c)
+  )
   return c.redirect('/')
 })
 
@@ -471,7 +596,7 @@ app.use('*', async (c, next) => {
   // Fresh install: the owner creates the account before anything else.
   if (p === '/setup') return users > 0 ? c.redirect('/login') : next()
   if (users === 0) return c.redirect('/setup')
-  if (p === '/login' || p === '/logout') return next()
+  if (p === '/login' || p === '/logout' || p === '/recover') return next()
   const sess = await readSession(c, await sessionSecret(c))
   if (!sess) return c.redirect('/login')
   c.set('user', sess)
@@ -484,7 +609,7 @@ app.use('*', async (c, next) => {
 // the access table in lib/roles.ts.
 app.use('*', async (c, next) => {
   const p = c.req.path
-  if (p.startsWith('/static') || p.startsWith('/lang') || p === '/health' || p === '/login' || p === '/logout' || p === '/setup') {
+  if (p.startsWith('/static') || p.startsWith('/lang') || p === '/health' || p === '/login' || p === '/logout' || p === '/setup' || p === '/recover') {
     return next()
   }
   if (!c.get('user')) return next()
