@@ -8,6 +8,7 @@ import { A } from '../lib/coa'
 import { attachmentPanel, listAttachments } from '../lib/attachments'
 import { animalCost } from '../lib/posting'
 import { recordSale } from '../lib/services'
+import { cancelSaleInvoice } from '../lib/cancel'
 import { arAging } from '../lib/reports'
 
 const app = new Hono<Env>()
@@ -16,11 +17,14 @@ app.get('/', async (c) => {
   const db = c.env.DB
   const range = monthRange(c.req.query('month'))
 
+  // Every invoice, cancelled ones included: a cancelled sale that vanishes from
+  // the register is worse than the mistake it corrected, because the number in
+  // the paper book then has no match in the program.
   const invoices = await db.prepare(
     `SELECT si.*, cu.name AS customer_name,
        (SELECT COUNT(*) FROM sale_invoice_lines l WHERE l.invoice_id=si.id) AS head
      FROM sale_invoices si LEFT JOIN customers cu ON cu.id=si.customer_id
-     WHERE si.status='posted' ORDER BY si.invoice_date DESC, si.id DESC LIMIT 80`
+     ORDER BY si.invoice_date DESC, si.id DESC LIMIT 80`
   ).all<any>()
 
   const totals = await db.prepare(
@@ -50,7 +54,7 @@ app.get('/', async (c) => {
   ).all<any>()
 
   const invRows = (invoices.results || []).map((i: any) => [
-    `<span class="mono">${esc(i.invoice_no)}</span>`,
+    `<span class="mono${i.status === 'cancelled' ? ' muted' : ''}">${esc(i.invoice_no)}</span>${i.status === 'cancelled' ? ' <span class="badge b-muted">Cancelled</span>' : ''}`,
     `<span class="mono">${esc(i.invoice_date)}</span>`,
     esc(i.customer_name || '—'),
     `<span class="ta-r">${fmtNum(i.head, 0)} head</span>`,
@@ -60,7 +64,8 @@ app.get('/', async (c) => {
     `<span class="ta-r muted">${money(num(i.discount) + num(i.commission) + num(i.transport) + num(i.other_expenses))}</span>`,
     `<span class="ta-r">${money(i.net_revenue)}</span>`,
     `<span class="ta-r">${money(i.received_amount)}</span>`,
-    `<span class="ta-r ${num(i.net_revenue) - num(i.received_amount) > 0.5 ? 'neg' : ''}">${money(r2(num(i.net_revenue) - num(i.received_amount)))}</span>`,
+    `<span class="ta-r ${num(i.net_revenue) - num(i.received_amount) > 0.5 && i.status === 'posted' ? 'neg' : ''}">${i.status === 'cancelled' ? '—' : money(r2(num(i.net_revenue) - num(i.received_amount)))}</span>`,
+    `<a class="btn btn-sm" href="/sales/${i.id}">Open</a>`,
   ])
 
   const arRows = aging.map((a: any) => [
@@ -141,7 +146,7 @@ app.get('/', async (c) => {
   </div>
 
   ${card('Sales register', table(
-    ['Invoice', 'Date', 'Buyer', 'Head', 'Weight', 'EGP/kg', 'Gross', 'Deductions', 'Net revenue', 'Received', 'Balance'],
+    ['Invoice', 'Date', 'Buyer', 'Head', 'Weight', 'EGP/kg', 'Gross', 'Deductions', 'Net revenue', 'Received', 'Balance', ''],
     invRows, { empty: 'No sales recorded yet.', align: [3, 4, 5, 6, 7, 8, 9, 10] }
   ), { cls: 'flush' })}
 
@@ -205,6 +210,30 @@ app.post('/collect', async (c) => {
   }
 })
 
+// ---------------- CANCEL A POSTED SALE ----------------
+// Registered before the '/:id' GET so the more specific path always wins.
+app.post('/:id/cancel', async (c) => {
+  const db = c.env.DB
+  const id = Number(c.req.param('id'))
+  const user = (c.get('user') as any)?.name || 'system'
+  const b = await body(c)
+  const reason = String(b.reason || '').trim()
+  try {
+    if (!reason) throw new Error('Write why this invoice is being cancelled — it goes into the audit trail.')
+    const res = await cancelSaleInvoice(db, id, reason, user)
+    const back = res.animalsRestored.map((a) => `${a.code} → ${a.status}`).join(', ')
+    return c.redirect(
+      `/sales/${id}?ok=${encodeURIComponent(
+        `Invoice ${res.invoiceNo} cancelled. Revenue reversed ${money(res.amount)}` +
+          (res.reversalEntryNo ? `, entry ${res.reversalEntryNo} voided` : '') +
+          (back ? `. Back in the herd: ${back}` : '')
+      )}`
+    )
+  } catch (e: any) {
+    return c.redirect(`/sales/${id}?err=${encodeURIComponent(e.message)}`)
+  }
+})
+
 // ---------------- INVOICE DETAIL ----------------
 app.get('/:id', async (c) => {
   const db = c.env.DB
@@ -224,7 +253,19 @@ app.get('/:id', async (c) => {
   const row = (label: string, val: string) => `<div class="split-totals"><span class="muted">${esc(label)}</span><span>${val}</span></div>`
   const attachments = await listAttachments(db, 'sale_invoice', id)
 
+  const cancelled = inv.status === 'cancelled'
+  const reversal = cancelled && inv.reversal_entry_id
+    ? await db.prepare(`SELECT entry_no, void_reason, voided_at, voided_by FROM journal_entries WHERE id=?`).bind(inv.reversal_entry_id).first<any>()
+    : null
+
   const body = `
+  ${flashBox(c)}
+  ${cancelled ? card('This invoice is cancelled', `
+    <p class="hint" style="margin:0 0 10px">Nothing on this invoice is in the books any more: its journal entry is voided and the animals are back in the herd at their old status, with their cost intact. The document stays here, with its number, so the register and the paper book still match.</p>
+    <div class="split-totals"><span class="muted">Reason</span><span>${esc(inv.cancel_reason || '—')}</span></div>
+    <div class="split-totals"><span class="muted">Cancelled</span><span>${esc(String(inv.cancelled_at || '').slice(0, 16).replace('T', ' '))}${inv.cancelled_by ? ' · ' + esc(inv.cancelled_by) : ''}</span></div>
+    ${reversal ? `<div class="split-totals"><span class="muted">Reversed entry</span><span class="mono">${esc(reversal.entry_no)} · voided ${esc(String(reversal.voided_at || '').slice(0, 10))}</span></div>` : ''}
+  `) : ''}
   <div class="grid-23">
     ${card('Animals sold', table(['Animal', 'Purchase date', 'Sold', 'Sale weight', 'Book cost', 'Net revenue', 'Profit'],
       (lines.results || []).map((l: any) => [
@@ -255,6 +296,12 @@ app.get('/:id', async (c) => {
       ${row('Outstanding', `<span class="${num(inv.net_revenue) - num(inv.received_amount) > 0.5 ? 'neg' : ''}">${money(r2(num(inv.net_revenue) - num(inv.received_amount)))}</span>`)}
     `)}
   </div>
+  ${!cancelled ? card('Cancel this invoice', `<form method="post" action="/sales/${id}/cancel"
+      onsubmit="return confirm('Cancel this invoice? The journal entry is voided and the animals go back to the herd.')">
+    ${fields(input({ name: 'reason', label: 'Why is it being cancelled?', required: true, placeholder: 'Wrong animal, wrong price, duplicate…' }))}
+    <p class="hint" style="margin:0 0 12px">The animals go back to the herd with their cost intact, the entry is voided and stays in the journal with this reason, and the invoice keeps its number so the register still matches the paper book. Nothing is deleted.</p>
+    ${actions('Cancel the invoice')}
+  </form>`) : ''}
   ${attachmentPanel({ entityType: 'sale_invoice', entityId: id, rows: attachments, back: `/sales/${id}` })}
   <a class="btn" href="/sales">← All sales</a>
   `

@@ -1204,7 +1204,22 @@ const AR: Record<string, string> = {
 "Dosage": "الجرعة",
 "Vet": "الطبيب",
 "Outcome": "النتيجة",
-"Complaint": "الشكوى"
+"Complaint": "الشكوى",
+// ---- cancelling a posted invoice (6.5) ----
+"Cancelled": "ملغاة",
+"Cancel the invoice": "إلغاء الفاتورة",
+"Cancel this invoice": "إلغاء الفاتورة دي",
+"Why is it being cancelled?": "ليه بتتلغي؟",
+"Wrong animal, wrong price, duplicate…": "حيوان غلط، سعر غلط، مكررة…",
+"Wrong supplier, wrong amount, duplicate…": "مورد غلط، مبلغ غلط، مكررة…",
+"Reason": "السبب",
+"Reversed entry": "القيد العكسي",
+"This invoice is cancelled": "الفاتورة دي ملغاة",
+"The animals go back to the herd with their cost intact, the entry is voided and stays in the journal with this reason, and the invoice keeps its number so the register still matches the paper book. Nothing is deleted.": "الحيوانات بترجع للتسمين بتكلفتها زي ما كانت، والقيد بيتلغي ويفضل في اليومية بالسبب ده، والفاتورة بتحتفظ برقمها علشان السجل يفضل مطابق للدفتر الورقي. مفيش حاجة بتتمسح.",
+"Nothing on this invoice is in the books any more: its journal entry is voided and the animals are back in the herd at their old status, with their cost intact. The document stays here, with its number, so the register and the paper book still match.": "مفيش حاجة من الفاتورة دي في الدفاتر دلوقتي: قيدها ملغي والحيوانات رجعت للتسمين بحالتها القديمة وتكلفتها زي ما كانت. والمستند باقي هنا برقمه علشان السجل يفضل مطابق للدفتر الورقي.",
+"Nothing on this invoice is in the books any more: its journal entry is voided, the stock it brought in is out of the store, and any animals it registered are out of the herd. The document stays here, with its number, so the register still matches the paper invoice.": "مفيش حاجة من الفاتورة دي في الدفاتر دلوقتي: قيدها ملغي، والمخزون اللي دخّلته خرج من المخزن، وأي حيوانات سجلتها خرجت من التسمين. والمستند باقي هنا برقمه علشان السجل يفضل مطابق للفاتورة الورقية.",
+"The entry is voided and stays in the journal with this reason, the stock this invoice brought in goes back out of the store, and any animals it registered leave the herd. If those animals have been used since — sold, weighed, treated or fed — the program refuses and tells you what is in the way.": "القيد بيتلغي ويفضل في اليومية بالسبب ده، والمخزون اللي الفاتورة دخّلته بيرجع يخرج من المخزن، وأي حيوانات سجلتها بتخرج من التسمين. ولو الحيوانات دي اتستخدمت بعد كده — اتباعت أو اتوزنت أو اتعالجت أو اتغذت — البرنامج بيرفض ويقولك إيه اللي واقف في الطريق.",
+"Purchase cancelled": "شراء ملغي"
 }
 
 // Dynamic phrases carry figures, so they need patterns rather than exact keys.
@@ -1418,6 +1433,11 @@ export function toArabicPage(html: string): string {
     const name = decodeEnt(raw).split(' · ')[0]
     return `<title>${encEnt(tr(name))} · إدارة مزرعة التسمين</title>`
   })
+  // The currency. Every screen printed "EGP" on an Arabic page, which reads as
+  // a foreign program; the farm says ج.م. The dictionary covers the phrases it
+  // knows, and this catches the rest (table cells, headings, hints) in one
+  // place, after translation, so nothing is left in Latin letters.
+  out = out.replace(/EGP\s*\/\s*kg/g, 'ج.م/كجم').replace(/EGP/g, 'ج.م')
   if (!/rtl\.css/.test(out)) out = out.replace('</head>', '<link rel="stylesheet" href="/static/rtl.css"></head>')
   return out
 }

@@ -61,7 +61,7 @@ export async function getSetting(db: D1Database, key: string, dflt = ''): Promis
 // ---------- animal status model ----------
 export const STATUS_FLOW = [
   'purchased', 'transported', 'received', 'quarantine',
-  'active', 'treatment', 'ready', 'sold', 'dead', 'returned', 'transferred', 'suspended',
+  'active', 'treatment', 'ready', 'sold', 'dead', 'returned', 'transferred', 'suspended', 'cancelled',
 ] as const
 
 export const LIVE_STATUSES = ['purchased', 'transported', 'received', 'quarantine', 'active', 'treatment', 'ready', 'suspended']
@@ -71,13 +71,16 @@ export const statusLabel = (s: string): string =>
     purchased: 'Purchased', transported: 'In Transit', received: 'Received', quarantine: 'Quarantine',
     active: 'Active Fattening', treatment: 'Under Treatment', ready: 'Ready for Sale', sold: 'Sold',
     dead: 'Dead', returned: 'Returned', transferred: 'Transferred', suspended: 'Suspended',
+    // A purchase invoice that was cancelled: the animal never belonged to the
+    // herd, but its record stays so the voided entry still points at something.
+    cancelled: 'Purchase cancelled',
   }[s] || s)
 
 export const statusBadge = (s: string): string => {
   const tone: Record<string, string> = {
     active: 'ok', ready: 'info', sold: 'muted', dead: 'bad', treatment: 'warn',
     quarantine: 'warn', suspended: 'warn', received: 'info', purchased: 'info', transported: 'info',
-    returned: 'muted', transferred: 'muted',
+    returned: 'muted', transferred: 'muted', cancelled: 'muted',
   }
   return `<span class="badge b-${tone[s] || 'muted'}">${esc(statusLabel(s))}</span>`
 }

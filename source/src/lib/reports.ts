@@ -117,9 +117,18 @@ export async function balanceSheet(db: DB, asOf: string): Promise<BS> {
 
 // ---------- trial balance ----------
 export async function trialBalanceRows(db: DB, asOf?: string) {
+  // A voided entry has no financial effect, and every other balance in the
+  // program already skips it. This query did not, so a reversal left the trial
+  // balance showing both the original and the correction — the one report an
+  // accountant checks first was the one that lied. Proved while testing invoice
+  // cancellation: after voiding a 7,500 sale the trial balance still showed the
+  // 7,500 of revenue, while the balance sheet and the income statement had
+  // already dropped it.
   let sql = `SELECT a.code, a.name, a.type, a.subtype,
                COALESCE(SUM(jl.debit),0) AS dr, COALESCE(SUM(jl.credit),0) AS cr
-             FROM accounts a LEFT JOIN journal_lines jl ON jl.account_id=a.id ${asOf ? 'AND jl.entry_date<=?' : ''}
+             FROM accounts a
+             LEFT JOIN journal_lines jl ON jl.account_id=a.id ${asOf ? 'AND jl.entry_date<=?' : ''}
+               AND jl.entry_id NOT IN (SELECT id FROM journal_entries WHERE status='void')
              WHERE 1=1
              GROUP BY a.id ORDER BY a.code`
   const st = db.prepare(sql)

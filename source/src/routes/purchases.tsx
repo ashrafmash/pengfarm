@@ -8,6 +8,7 @@ import { A } from '../lib/coa'
 import { postEntry } from '../lib/posting'
 import { nextSeq } from '../lib/util'
 import { attachmentPanel, listAttachments } from '../lib/attachments'
+import { cancelPurchaseInvoice } from '../lib/cancel'
 
 const app = new Hono<Env>()
 
@@ -35,7 +36,7 @@ app.get('/', async (c) => {
   const medItems = await db.prepare(`SELECT id,name,unit FROM medicines WHERE is_active=1 ORDER BY name`).all<any>()
 
   const invRows = (invoices.results || []).map((i: any) => [
-    `<span class="mono">${esc(i.invoice_no)}</span>`,
+    `<span class="mono${i.status === 'cancelled' ? ' muted' : ''}">${esc(i.invoice_no)}</span>`,
     `<span class="mono">${esc(i.invoice_date)}</span>`,
     esc(i.supplier_name || '—'),
     `<span class="pill">${esc(i.category)}</span>`,
@@ -43,8 +44,10 @@ app.get('/', async (c) => {
     `<span class="ta-r">${money(num(i.transport) + num(i.commission) + num(i.other_costs))}</span>`,
     `<span class="ta-r">${money(i.total)}</span>`,
     `<span class="ta-r">${money(i.paid_amount)}</span>`,
-    `<span class="ta-r ${num(i.total) - num(i.paid_amount) > 0.5 ? 'neg' : ''}">${money(num(i.total) - num(i.paid_amount))}</span>`,
-    `<span class="badge b-${num(i.total) - num(i.paid_amount) < 0.5 ? 'ok' : 'warn'}">${num(i.total) - num(i.paid_amount) < 0.5 ? 'Paid' : 'Open'}</span>`,
+    `<span class="ta-r ${num(i.total) - num(i.paid_amount) > 0.5 && i.status === 'posted' ? 'neg' : ''}">${i.status === 'cancelled' ? '—' : money(num(i.total) - num(i.paid_amount))}</span>`,
+    i.status === 'cancelled'
+      ? `<span class="badge b-muted">Cancelled</span>`
+      : `<span class="badge b-${num(i.total) - num(i.paid_amount) < 0.5 ? 'ok' : 'warn'}">${num(i.total) - num(i.paid_amount) < 0.5 ? 'Paid' : 'Open'}</span>`,
     `<a class="btn btn-sm" href="/purchases/${i.id}">Open</a>`,
   ])
 
@@ -288,6 +291,30 @@ app.post('/animals', async (c) => {
   }
 })
 
+// ---------------- CANCEL A POSTED PURCHASE ----------------
+app.post('/:id/cancel', async (c) => {
+  const db = c.env.DB
+  const id = Number(c.req.param('id'))
+  const user = (c.get('user') as any)?.name || 'system'
+  const b = await body(c)
+  const reason = String(b.reason || '').trim()
+  try {
+    if (!reason) throw new Error('Write why this invoice is being cancelled — it goes into the audit trail.')
+    const res = await cancelPurchaseInvoice(db, id, reason, user)
+    const stock = res.stockReversed.map((s2) => `${s2.item} (${s2.qty})`).join(', ')
+    return c.redirect(
+      `/purchases/${id}?ok=${encodeURIComponent(
+        `Invoice ${res.invoiceNo} cancelled. ${money(res.amount)} reversed` +
+          (res.reversalEntryNo ? `, entry ${res.reversalEntryNo} voided` : '') +
+          (res.animalsRemoved.length ? `. Out of the herd: ${res.animalsRemoved.map((a) => a.code).join(', ')}` : '') +
+          (stock ? `. Stock taken back out: ${stock}` : '')
+      )}`
+    )
+  } catch (e: any) {
+    return c.redirect(`/purchases/${id}?err=${encodeURIComponent(e.message)}`)
+  }
+})
+
 // ---------------- INVOICE DETAIL ----------------
 // Registered LAST: '/animals' above is a real path, and a '/:id' route placed
 // before it would swallow it (Number('animals') is NaN, so the page 404s).
@@ -326,8 +353,19 @@ app.get('/:id', async (c) => {
   const balance = r2(num(inv.total) - num(inv.paid_amount))
   const lineRows = (lines.results || []) as any[]
 
+  const cancelled = inv.status === 'cancelled'
+  const reversal = cancelled && inv.reversal_entry_id
+    ? await db.prepare(`SELECT entry_no, voided_at FROM journal_entries WHERE id=?`).bind(inv.reversal_entry_id).first<any>()
+    : null
+
   const body = `
   ${flashBox(c)}
+  ${cancelled ? card('This invoice is cancelled', `
+    <p class="hint" style="margin:0 0 10px">Nothing on this invoice is in the books any more: its journal entry is voided, the stock it brought in is out of the store, and any animals it registered are out of the herd. The document stays here, with its number, so the register still matches the paper invoice.</p>
+    <div class="split-totals"><span class="muted">Reason</span><span>${esc(inv.cancel_reason || '—')}</span></div>
+    <div class="split-totals"><span class="muted">Cancelled</span><span>${esc(String(inv.cancelled_at || '').slice(0, 16).replace('T', ' '))}${inv.cancelled_by ? ' · ' + esc(inv.cancelled_by) : ''}</span></div>
+    ${reversal ? `<div class="split-totals"><span class="muted">Reversed entry</span><span class="mono">${esc(reversal.entry_no)} · voided ${esc(String(reversal.voided_at || '').slice(0, 10))}</span></div>` : ''}
+  `) : ''}
   <div class="grid-23">
     ${card('Invoice summary', `
       <dl class="dl" style="margin-bottom:14px">
@@ -360,6 +398,12 @@ app.get('/:id', async (c) => {
     lineRows.map((l: any) => [
       `<span class="pill">${esc(l.line_type)}</span>`, esc(l.description || ''), fmtNum(l.qty, 2), money(l.unit_cost), money(l.amount),
     ]), { align: [2, 3, 4] }), { cls: 'flush' }) : ''}
+  ${!cancelled ? card('Cancel this invoice', `<form method="post" action="/purchases/${id}/cancel"
+      onsubmit="return confirm('Cancel this invoice? The entry is voided, the stock goes back out and any animals it registered leave the herd.')">
+    ${fields(input({ name: 'reason', label: 'Why is it being cancelled?', required: true, placeholder: 'Wrong supplier, wrong amount, duplicate…' }))}
+    <p class="hint" style="margin:0 0 12px">The entry is voided and stays in the journal with this reason, the stock this invoice brought in goes back out of the store, and any animals it registered leave the herd. If those animals have been used since — sold, weighed, treated or fed — the program refuses and tells you what is in the way.</p>
+    ${actions('Cancel the invoice')}
+  </form>`) : ''}
   ${attachmentPanel({ entityType: 'purchase_invoice', entityId: id, rows: attachments, back: `/purchases/${id}` })}
   <a class="btn" href="/purchases">← All purchases</a>
   `

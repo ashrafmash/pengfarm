@@ -6,7 +6,7 @@
 import { A } from './coa'
 import { postEntry, JLine, animalCost } from './posting'
 import { writeIssue } from './stock'
-import { r2, today, nextSeq, daysBetween, num } from './util'
+import { r2, today, nextSeq, daysBetween, num, LIVE_STATUSES } from './util'
 
 export type DB = D1Database
 
@@ -457,7 +457,11 @@ export async function recordSale(
   for (const id of p.animalIds) {
     const a = await db.prepare(`SELECT * FROM animals WHERE id=?`).bind(id).first<any>()
     if (!a) throw new Error(`Animal ${id} not found`)
-    if (a.status === 'sold' || a.status === 'dead') throw new Error(`${a.animal_code} is not available for sale (${a.status})`)
+    // Only an animal that is actually in the herd can be sold. 'sold', 'dead'
+    // and 'cancelled' (a purchase invoice that was reversed) are all out.
+    if (!(LIVE_STATUSES as string[]).includes(String(a.status))) {
+      throw new Error(`${a.animal_code} is not available for sale (${a.status})`)
+    }
     // Sale weight precedence: explicitly supplied > latest weigh-in > initial weight.
     // Never silently default to the PURCHASE weight — that would book the animal
     // at arrival weight and manufacture a fictitious loss.
