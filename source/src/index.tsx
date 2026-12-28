@@ -16,6 +16,10 @@ import vet from './routes/vet'
 import purchases from './routes/purchases'
 import sales from './routes/sales'
 import finance from './routes/finance'
+import cheques from './routes/cheques'
+import labour from './routes/labour'
+import stock from './routes/stock'
+import attachments from './routes/attachments'
 import costing from './routes/costing'
 import accounting from './routes/accounting'
 import reports from './routes/reports'
@@ -516,6 +520,10 @@ app.route('/vet', vet)
 app.route('/purchases', purchases)
 app.route('/sales', sales)
 app.route('/finance', finance)
+app.route('/cheques', cheques)
+app.route('/labour', labour)
+app.route('/stock', stock)
+app.route('/attachments', attachments)
 app.route('/costing', costing)
 app.route('/accounting', accounting)
 app.route('/reports', reports)

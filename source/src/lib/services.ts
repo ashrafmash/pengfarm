@@ -5,6 +5,7 @@
 // ============================================================
 import { A } from './coa'
 import { postEntry, JLine, animalCost } from './posting'
+import { writeIssue } from './stock'
 import { r2, today, nextSeq, daysBetween, num } from './util'
 
 export type DB = D1Database
@@ -113,7 +114,7 @@ export async function capitaliseAnimals(
 // ------------------------------------------------------------
 export async function receiveFeed(
   db: DB,
-  p: { feedItemId: number; date: string; qty: number; unitCost: number; paid?: number; cashCode?: string; supplierId?: number | null; expiry?: string; notes?: string }
+  p: { feedItemId: number; date: string; qty: number; unitCost: number; paid?: number; cashCode?: string; supplierId?: number | null; expiry?: string; batchNo?: string; notes?: string }
 ): Promise<{ entryId: number; moveId: number; invoiceId: number }> {
   const total = r2(p.qty * p.unitCost)
   const paid = r2(p.paid ?? total)
@@ -126,10 +127,12 @@ export async function receiveFeed(
   const newQty = r2(oldQty + p.qty)
   const newAvg = newQty > 0 ? r2((oldVal + total) / newQty) : 0
 
+  // The batch number and expiry are what make a later issue traceable to the
+  // sack it came from, and what the expiry report is built on.
   const mv = await db.prepare(
-    `INSERT INTO feed_moves (feed_item_id,move_date,move_type,qty,unit_cost,total_cost,ref_type,expiry_date,notes)
-     VALUES (?,?,'in',?,?,?,'purchase',?,?)`
-  ).bind(p.feedItemId, p.date, p.qty, p.unitCost, total, p.expiry || null, p.notes || null).run()
+    `INSERT INTO feed_moves (feed_item_id,move_date,move_type,qty,unit_cost,total_cost,ref_type,expiry_date,batch_no,notes)
+     VALUES (?,?,'in',?,?,?,'purchase',?,?,?)`
+  ).bind(p.feedItemId, p.date, p.qty, p.unitCost, total, p.expiry || null, p.batchNo || null, p.notes || null).run()
   await db.prepare(`UPDATE feed_items SET avg_cost=? WHERE id=?`).bind(newAvg, p.feedItemId).run()
 
   const lines: JLine[] = [{ code: A.FEED_INV, debit: total, memo: 'Feed received' }]
@@ -155,7 +158,7 @@ export async function receiveFeed(
 
 export async function receiveMedicine(
   db: DB,
-  p: { medicineId: number; date: string; qty: number; unitCost: number; paid?: number; cashCode?: string; expiry?: string; notes?: string }
+  p: { medicineId: number; date: string; qty: number; unitCost: number; paid?: number; cashCode?: string; expiry?: string; batchNo?: string; notes?: string }
 ): Promise<{ entryId: number; invoiceId: number }> {
   const total = r2(p.qty * p.unitCost)
   const paid = r2(p.paid ?? total)
@@ -167,9 +170,9 @@ export async function receiveMedicine(
   const newAvg = newQty > 0 ? r2((r2(oldQty * num(item.avg_cost)) + total) / newQty) : 0
 
   await db.prepare(
-    `INSERT INTO medicine_moves (medicine_id,move_date,move_type,qty,unit_cost,total_cost,ref_type,expiry_date,notes)
-     VALUES (?,?,'in',?,?,?,'purchase',?,?)`
-  ).bind(p.medicineId, p.date, p.qty, p.unitCost, total, p.expiry || null, p.notes || null).run()
+    `INSERT INTO medicine_moves (medicine_id,move_date,move_type,qty,unit_cost,total_cost,ref_type,expiry_date,batch_no,notes)
+     VALUES (?,?,'in',?,?,?,'purchase',?,?,?)`
+  ).bind(p.medicineId, p.date, p.qty, p.unitCost, total, p.expiry || null, p.batchNo || null, p.notes || null).run()
   await db.prepare(`UPDATE medicines SET avg_cost=? WHERE id=?`).bind(newAvg, p.medicineId).run()
 
   const lines: JLine[] = [{ code: A.MED_INV, debit: total, memo: 'Medicine received' }]
@@ -293,11 +296,13 @@ export async function recordFeedConsumption(
   ).bind(p.date, p.feedItemId, p.targetType, p.targetId, p.qty, unitCost, totalCost, p.basis, p.notes || null).run()
   const consId = Number(cons.meta.last_row_id)
 
-  // feed stock out
-  await db.prepare(
-    `INSERT INTO feed_moves (feed_item_id,move_date,move_type,qty,unit_cost,total_cost,ref_type,ref_id)
-     VALUES (?,?,'out',?,?,?,'consumption',?)`
-  ).bind(p.feedItemId, p.date, p.qty, unitCost, totalCost, consId).run()
+  // Feed leaves the store nearest-expiry first, and each out-move carries the
+  // batch it came from (lib/stock.ts). Old stock recorded without a batch still
+  // issues: it comes back as one untagged slice.
+  await writeIssue(db, {
+    kind: 'feed', itemId: p.feedItemId, date: p.date, qty: p.qty,
+    unitCost, refType: 'consumption', refId: consId,
+  })
 
   const stmts = allocs.map((al) =>
     db.prepare(`INSERT INTO feed_consumption_allocations (consumption_id,animal_id,qty,amount,basis_value,basis) VALUES (?,?,?,?,?,?)`)
@@ -326,29 +331,42 @@ export async function recordTreatment(
     medicineId?: number | null; medicineName?: string; qty?: number; unit?: string; dosage?: string
     vetName?: string; instructions?: string; cost: number; followUp?: string; notes?: string
     paidFromCash?: boolean; cashCode?: string
+    /** Batch/lot used, when the medicine came from outside the store. */
+    batchNo?: string
+    batchExpiry?: string
   }
 ): Promise<{ treatmentId: number; entryId: number }> {
   const cost = r2(p.cost)
+  // Which batch was drawn is only known once the store has been asked, so the
+  // treatment row is written first and stamped below.
   const tr = await db.prepare(
     `INSERT INTO treatments (animal_id,start_date,end_date,complaint,diagnosis,medicine_id,medicine_name,qty,unit,dosage,
-      vet_name,instructions,cost,follow_up_date,outcome,status,notes)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ongoing','active',?)`
+      vet_name,instructions,cost,follow_up_date,outcome,status,notes,batch_no,batch_expiry)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,'ongoing','active',?,?,?)`
   ).bind(
     p.animalId, p.startDate, p.endDate || null, p.complaint || null, p.diagnosis || null,
     p.medicineId ?? null, p.medicineName || null, r2(num(p.qty)), p.unit || null, p.dosage || null,
-    p.vetName || null, p.instructions || null, cost, p.followUp || null, p.notes || null
+    p.vetName || null, p.instructions || null, cost, p.followUp || null, p.notes || null,
+    p.batchNo || null, p.batchExpiry || null
   ).run()
   const trId = Number(tr.meta.last_row_id)
 
   const lines: JLine[] = [{ code: A.LIVESTOCK, debit: cost, animalId: p.animalId, memo: 'Treatment cost' }]
 
   if (p.medicineId && (p.qty || 0) > 0 && !p.paidFromCash) {
-    const med = await db.prepare(`SELECT avg_cost,name FROM medicines WHERE id=?`).bind(p.medicineId).first<any>()
-    const uc = r2(num(med?.avg_cost))
-    await db.prepare(
-      `INSERT INTO medicine_moves (medicine_id,move_date,move_type,qty,unit_cost,total_cost,ref_type,ref_id)
-       VALUES (?,?,'out',?,?,?,'treatment',?)`
-    ).bind(p.medicineId, p.startDate, num(p.qty), uc, cost, trId).run()
+    // Nearest-expiry batch first, and the treatment records which vial it was,
+    // so a reaction can be traced back to a lot.
+    const slices = await writeIssue(db, {
+      kind: 'medicine', itemId: p.medicineId, date: p.startDate, qty: num(p.qty),
+      unitCost: num(p.qty) > 0 ? r2(cost / num(p.qty)) : 0,
+      refType: 'treatment', refId: trId,
+    })
+    const tagged = slices.filter((s) => s.batch_no || s.expiry_date)
+    if (tagged.length) {
+      await db.prepare(`UPDATE treatments SET batch_no=?, batch_expiry=? WHERE id=?`)
+        .bind(tagged.map((s) => s.batch_no || '—').join(', '), tagged[0].expiry_date || null, trId)
+        .run()
+    }
     lines.push({ code: A.MED_INV, credit: cost, memo: 'Medicine issued' })
   } else {
     lines.push({ code: p.cashCode || A.CASH, credit: cost, memo: 'Vet cost paid' })
@@ -529,6 +547,7 @@ export const TXN_RULES: Record<string, { dr: string; cr: string; kind: string }>
   owner_withdrawal:      { dr: A.DRAWINGS, cr: A.CASH,      kind: 'financing' },
   partner_withdrawal:    { dr: A.DRAWINGS, cr: A.CASH,      kind: 'financing' },
   salaries:              { dr: A.OVERHEAD, cr: A.CASH,      kind: 'operating' },
+  employee_advance:      { dr: A.EMP_ADV,  cr: A.CASH,      kind: 'operating' },
   utilities:             { dr: A.OVERHEAD, cr: A.CASH,      kind: 'operating' },
   rent:                  { dr: A.OVERHEAD, cr: A.CASH,      kind: 'operating' },
   maintenance:           { dr: A.OVERHEAD, cr: A.CASH,      kind: 'operating' },

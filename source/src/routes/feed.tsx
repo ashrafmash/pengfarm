@@ -110,6 +110,7 @@ app.get('/', async (c) => {
         ${select({ name: 'cash_account', label: 'Paid from', options: [
           { value: A.CASH, label: 'Cash on hand' }, { value: A.BANK, label: 'Bank account' },
         ] })}
+        ${input({ name: 'batch_no', label: 'Batch / lot number', hint: 'Write the number on the sack. Issues take the nearest expiry first.' })}
         ${input({ name: 'expiry', label: 'Expiry date (if any)', type: 'date' })}
       `)}
       ${fields(textarea({ name: 'notes', label: 'Notes' }), true)}
@@ -236,6 +237,7 @@ app.post('/receive', async (c) => {
       paid: b.paid ? n(b.paid) : n(b.qty) * n(b.unit_cost),
       cashCode: b.cash_account || A.CASH,
       expiry: b.expiry || undefined,
+      batchNo: b.batch_no || undefined,
       notes: b.notes,
     })
     return c.redirect(`/feed?ok=${encodeURIComponent('Feed received into store and posted to inventory.')}`)

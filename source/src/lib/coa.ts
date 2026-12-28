@@ -24,7 +24,9 @@ export const COA: CoaRow[] = [
   { code: '1000', name: 'Cash on Hand', name_ar: 'النقدية بالخزينة', type: 'asset', subtype: 'cash', is_cash: 1, sort: 1 },
   { code: '1010', name: 'Bank Account', name_ar: 'الحساب البنكي', type: 'asset', subtype: 'cash', is_cash: 1, sort: 2 },
   { code: '1020', name: 'Petty Cash', name_ar: 'النثريات', type: 'asset', subtype: 'cash', is_cash: 1, sort: 3 },
+  { code: '1030', name: 'Cheques under collection', name_ar: 'شيكات تحت التحصيل', type: 'asset', subtype: 'receivable', sort: 11 },
   { code: '1100', name: 'Accounts Receivable', name_ar: 'مدينون', type: 'asset', subtype: 'receivable', sort: 10 },
+  { code: '1110', name: 'Employee advances', name_ar: 'سلف العمال', type: 'asset', subtype: 'receivable', sort: 12 },
   { code: '1200', name: 'Feed Inventory', name_ar: 'مخزون الأعلاف', type: 'asset', subtype: 'inventory', sort: 20 },
   { code: '1210', name: 'Medicine Inventory', name_ar: 'مخزون الأدوية', type: 'asset', subtype: 'inventory', sort: 21 },
   { code: '1300', name: 'Live Animals — Accumulated Cost', name_ar: 'حيوانات حية — التكلفة المتراكمة', type: 'asset', subtype: 'livestock', sort: 30 },
@@ -35,6 +37,7 @@ export const COA: CoaRow[] = [
 
   // --- LIABILITIES ---
   { code: '2000', name: 'Accounts Payable', name_ar: 'دائنون', type: 'liability', subtype: 'payable', sort: 100 },
+  { code: '2010', name: 'Post-dated cheques issued', name_ar: 'شيكات صادرة مؤجلة', type: 'liability', subtype: 'payable', sort: 104 },
   { code: '2100', name: 'Loans Payable', name_ar: 'قروض', type: 'liability', subtype: 'loan', sort: 101 },
   { code: '2200', name: 'Accrued Expenses', name_ar: 'مصروفات مستحقة', type: 'liability', subtype: 'accrued', sort: 102 },
   { code: '2300', name: 'Customer Advances', name_ar: 'دفعات مقدمة من العملاء', type: 'liability', subtype: 'advance', sort: 103 },
@@ -61,9 +64,10 @@ export const COA: CoaRow[] = [
 
 export const A = {
   CASH: '1000', BANK: '1010', PETTY: '1020',
-  AR: '1100', FEED_INV: '1200', MED_INV: '1210', LIVESTOCK: '1300', OVERHEAD: '1900',
+  CHEQUES_IN: '1030',
+  AR: '1100', EMP_ADV: '1110', FEED_INV: '1200', MED_INV: '1210', LIVESTOCK: '1300', OVERHEAD: '1900',
   FA_EQ: '1500', FA_BLD: '1501', ACC_DEP: '1590',
-  AP: '2000', LOANS: '2100', ACCRUED: '2200', ADVANCES: '2300',
+  AP: '2000', CHEQUES_OUT: '2010', LOANS: '2100', ACCRUED: '2200', ADVANCES: '2300',
   CAPITAL: '3000', PARTNER: '3100', DRAWINGS: '3200', RETAINED: '3900',
   REV_CATTLE: '4000', REV_OTHER: '4010', REV_MISC: '4020',
   COGS: '5000', MORTALITY: '5010', GAE: '5020', SELLING: '5030', DEP_EXP: '5040', INTEREST: '5050',
@@ -75,12 +79,19 @@ export const COST_NATURE_ACCOUNT: Record<string, string> = {
   batch_vet: '5020', shared_transport: '5020', other: '5020',
 }
 
+/**
+ * Write the chart of accounts.
+ *
+ * INSERT OR IGNORE per row, not "insert everything if the table is empty": a
+ * migration that adds an account (0008 added 1030, 1110 and 2010) would
+ * otherwise leave a fresh install holding only those three rows and no chart
+ * at all, because the table would no longer be empty when this ran. Code is
+ * UNIQUE, so re-running is free and an account the owner renamed is untouched.
+ */
 export async function seedCoa(db: D1Database): Promise<void> {
-  const existing = await db.prepare(`SELECT COUNT(*) AS n FROM accounts`).first<{ n: number }>()
-  if ((existing?.n ?? 0) > 0) return
   const stmts = COA.map((r) =>
     db.prepare(
-      `INSERT INTO accounts (code,name,name_ar,type,subtype,is_cash,sort_order) VALUES (?,?,?,?,?,?,?)`
+      `INSERT OR IGNORE INTO accounts (code,name,name_ar,type,subtype,is_cash,sort_order) VALUES (?,?,?,?,?,?,?)`
     ).bind(r.code, r.name, r.name_ar, r.type, r.subtype, r.is_cash ?? 0, r.sort ?? 0)
   )
   await db.batch(stmts)

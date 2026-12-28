@@ -5,6 +5,7 @@ import { money, fmtNum, esc, num, r2, today, LIVE_SQL, pct } from '../lib/util'
 import { input, select, textarea, fields, actions, body, n, moneyInput, dateInput } from '../lib/forms'
 import { flashBox, monthRange } from '../lib/ui'
 import { A } from '../lib/coa'
+import { attachmentPanel, listAttachments } from '../lib/attachments'
 import { animalCost } from '../lib/posting'
 import { recordSale } from '../lib/services'
 import { arAging } from '../lib/reports'
@@ -221,6 +222,7 @@ app.get('/:id', async (c) => {
   ).bind(id).all<any>()
 
   const row = (label: string, val: string) => `<div class="split-totals"><span class="muted">${esc(label)}</span><span>${val}</span></div>`
+  const attachments = await listAttachments(db, 'sale_invoice', id)
 
   const body = `
   <div class="grid-23">
@@ -253,6 +255,7 @@ app.get('/:id', async (c) => {
       ${row('Outstanding', `<span class="${num(inv.net_revenue) - num(inv.received_amount) > 0.5 ? 'neg' : ''}">${money(r2(num(inv.net_revenue) - num(inv.received_amount)))}</span>`)}
     `)}
   </div>
+  ${attachmentPanel({ entityType: 'sale_invoice', entityId: id, rows: attachments, back: `/sales/${id}` })}
   <a class="btn" href="/sales">← All sales</a>
   `
   return c.html(layout({ title: `Sale ${inv.invoice_no}`, active: '/sales', body }))

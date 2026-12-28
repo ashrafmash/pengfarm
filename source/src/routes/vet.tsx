@@ -6,6 +6,8 @@ import { input, select, textarea, fields, actions, body, n, moneyInput, dateInpu
 import { flashBox, monthRange } from '../lib/ui'
 import { recordTreatment, completeVaccination, receiveMedicine } from '../lib/services'
 import { A } from '../lib/coa'
+import { attachmentPanel, listAttachments } from '../lib/attachments'
+import { openBatches } from '../lib/stock'
 
 const app = new Hono<Env>()
 
@@ -188,7 +190,7 @@ app.get('/', async (c) => {
 
   if (tab === 'treatments') {
     content = `
-    ${card('Treatment records', table(['Animal', 'Start', 'Complaint / diagnosis', 'Medicine', 'Dosage', 'Vet', 'Cost', 'Outcome'],
+    ${card('Treatment records', table(['Animal', 'Start', 'Complaint / diagnosis', 'Medicine', 'Batch', 'Dosage', 'Vet', 'Cost', 'Outcome', ''],
       (activeTreat.results || []).concat(
         ((await db.prepare(`SELECT t.*, a.animal_code FROM treatments t JOIN animals a ON a.id=t.animal_id WHERE t.status!='active' ORDER BY t.start_date DESC LIMIT 40`).all<any>()).results || []) as any
       ).map((t: any) => [
@@ -196,11 +198,13 @@ app.get('/', async (c) => {
         `<span class="mono">${esc(t.start_date)}</span>`,
         `<span title="${esc(t.diagnosis || '')}">${esc((t.complaint || '').slice(0, 40))}${t.diagnosis ? `<div class="muted" style="font-size:11px">${esc(t.diagnosis)}</div>` : ''}</span>`,
         `<span class="muted">${esc(t.medicine_name || '—')}</span>`,
+        `<span class="mono muted">${esc(t.batch_no || '—')}${t.batch_expiry ? `<div style="font-size:10.5px">exp ${esc(t.batch_expiry)}</div>` : ''}</span>`,
         `<span class="muted">${esc(t.dosage || '—')}</span>`,
         `<span class="muted">${esc(t.vet_name || '—')}</span>`,
         `<span class="ta-r">${money(t.cost)}</span>`,
         `<span class="badge b-${t.outcome === 'recovered' ? 'ok' : t.outcome === 'died' ? 'bad' : 'warn'}">${esc(t.outcome || t.status)}</span>`,
-      ]), { empty: 'No treatments recorded.', align: [6] }), { cls: 'flush' })}
+        `<a class="btn btn-sm" href="/vet/treatment/${t.id}">Open</a>`,
+      ]), { empty: 'No treatments recorded.', align: [7] }), { cls: 'flush' })}
     <a class="btn btn-primary" href="/vet/treatment">+ Record a treatment</a>`
   }
 
@@ -216,6 +220,7 @@ app.get('/', async (c) => {
           ${input({ name: 'qty', label: 'Quantity', type: 'number', step: '1', required: true })}
           ${moneyInput('unit_cost', 'Unit cost (EGP)', undefined, true)}
           ${moneyInput('paid', 'Amount paid (EGP)')}
+          ${input({ name: 'batch_no', label: 'Batch / lot number', hint: 'The number on the box — a treatment will point back to it.' })}
           ${input({ name: 'expiry', label: 'Expiry date', type: 'date' })}
         `)}
         ${actions('Receive into store')}
@@ -288,6 +293,8 @@ app.get('/treatment', async (c) => {
         ...meds.map((m) => ({ value: m.id, label: `${m.name} · ${fmtNum(m.stock, 0)} ${m.unit} in stock` })),
       ] })}
       ${input({ name: 'medicine_name', label: 'Medicine name (if external)', placeholder: 'Leave blank to use store item' })}
+      ${input({ name: 'batch_no', label: 'Batch / lot (external medicine)', hint: 'For medicine from the store the batch is taken from the nearest-expiry stock automatically.' })}
+      ${dateInput('batch_expiry', 'Batch expiry (external)', '', false)}
       ${input({ name: 'qty', label: 'Quantity used', type: 'number', step: '0.1' })}
       ${select({ name: 'unit', label: 'Unit', options: [
         { value: 'dose', label: 'Dose' }, { value: 'vial', label: 'Vial' }, { value: 'ml', label: 'ml' },
@@ -330,6 +337,8 @@ app.post('/treatment', async (c) => {
       cost: n(b.cost),
       followUp: b.follow_up || undefined,
       notes: b.notes,
+      batchNo: b.batch_no || undefined,
+      batchExpiry: b.batch_expiry || undefined,
     })
     return c.redirect(`/vet?tab=treatments&ok=${encodeURIComponent('Treatment recorded and cost capitalised to the animal.')}`)
   } catch (e: any) {
@@ -400,12 +409,75 @@ app.post('/medicine/receive', async (c) => {
     await receiveMedicine(c.env.DB, {
       medicineId: Number(b.medicine_id), date: b.date || today(),
       qty: n(b.qty), unitCost: n(b.unit_cost), paid: b.paid ? n(b.paid) : undefined,
-      expiry: b.expiry || undefined,
+      expiry: b.expiry || undefined, batchNo: b.batch_no || undefined,
     })
     return c.redirect(`/vet?tab=medicines&ok=${encodeURIComponent('Medicine received into store.')}`)
   } catch (e: any) {
     return c.redirect(`/vet?tab=medicines&err=${encodeURIComponent(e.message)}`)
   }
+})
+
+
+// ---------------- TREATMENT DETAIL ----------------
+app.get('/treatment/:id', async (c) => {
+  const db = c.env.DB
+  const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id) || id <= 0) return c.notFound()
+  const t = await db
+    .prepare(
+      `SELECT t.*, a.animal_code, m.name AS store_medicine, m.code AS store_code
+       FROM treatments t JOIN animals a ON a.id=t.animal_id
+       LEFT JOIN medicines m ON m.id=t.medicine_id WHERE t.id=?`
+    )
+    .bind(id)
+    .first<any>()
+  if (!t) return c.notFound()
+  const moves = await db
+    .prepare(
+      `SELECT mv.*, m.name AS med_name FROM medicine_moves mv JOIN medicines m ON m.id=mv.medicine_id
+       WHERE mv.ref_type='treatment' AND mv.ref_id=? ORDER BY mv.id`
+    )
+    .bind(id)
+    .all<any>()
+  const attachments = await listAttachments(db, 'treatment', id)
+  const row = (k: string, v: string) => `<div class="split-totals"><span class="muted">${esc(k)}</span><span>${v}</span></div>`
+
+  const body = `
+  ${flashBox(c)}
+  <div class="grid-23">
+    ${card('The case', `
+      <dl class="dl" style="margin-bottom:14px">
+        <dt>Animal</dt><dd><a class="link mono" href="/animals/${t.animal_id}">${esc(t.animal_code)}</a></dd>
+        <dt>Started</dt><dd class="mono">${esc(t.start_date)}</dd>
+        ${t.end_date ? `<dt>Ended</dt><dd class="mono">${esc(t.end_date)}</dd>` : ''}
+        <dt>Complaint</dt><dd>${esc(t.complaint || '—')}</dd>
+        <dt>Diagnosis</dt><dd>${esc(t.diagnosis || '—')}</dd>
+        <dt>Vet</dt><dd>${esc(t.vet_name || '—')}</dd>
+      </dl>
+      ${row('Medicine', esc(t.medicine_name || t.store_medicine || '—'))}
+      ${row('Quantity', `${fmtNum(t.qty, 2)} ${esc(t.unit || '')}`)}
+      ${row('Batch used', `<span class="mono">${esc(t.batch_no || '—')}</span>`)}
+      ${row('Batch expiry', `<span class="mono">${esc(t.batch_expiry || '—')}</span>`)}
+      ${row('Dosage', esc(t.dosage || '—'))}
+      ${row('Cost', money(t.cost))}
+      ${row('Outcome', esc(t.outcome || t.status))}
+      ${t.instructions ? row('Instructions', esc(t.instructions)) : ''}
+      ${t.notes ? row('Notes', esc(t.notes)) : ''}
+    `)}
+    ${card('Stock drawn from the store', table(['Date', 'Medicine', 'Batch', 'Expiry', 'Qty', 'Value'],
+      (moves.results || []).map((m: any) => [
+        `<span class="mono">${esc(m.move_date)}</span>`,
+        esc(m.med_name),
+        `<span class="mono">${esc(m.batch_no || '—')}</span>`,
+        `<span class="mono">${esc(m.expiry_date || '—')}</span>`,
+        `<span class="ta-r">${fmtNum(m.qty, 2)}</span>`,
+        `<span class="ta-r">${money(m.total_cost)}</span>`,
+      ]), { empty: 'No stock was drawn — the medicine was bought outside the store.', align: [4, 5] }), { cls: 'flush' })}
+  </div>
+  ${attachmentPanel({ entityType: 'treatment', entityId: id, rows: attachments, back: `/vet/treatment/${id}` })}
+  <a class="btn" href="/vet?tab=treatments">← All treatments</a>
+  `
+  return c.html(layout({ title: `Treatment — ${t.animal_code}`, active: '/vet', subtitle: `${t.complaint || ''} · ${t.start_date}`, body }))
 })
 
 export default app

@@ -12,6 +12,7 @@ import { CASH_CATS, CAT_BY_KEY, loadMap, saveMap, voucherHtml, type CashCat } fr
 import { paperBar, resolvePaper, type Paper } from '../lib/paper'
 import { allPrefs, setPref } from '../lib/prefs'
 import { getSetting } from '../lib/util'
+import { attachmentCounts, attachChip, listAttachments } from '../lib/attachments'
 
 const app = new Hono<Env>()
 
@@ -225,6 +226,7 @@ app.get('/', async (c) => {
     ),
   ])
 
+  const files = await attachmentCounts(db, 'txn', (txns.results || []).map((t: any) => Number(t.id)))
   const txnRows = (txns.results || []).map((t: any) => [
     `<a class="mono link" href="/finance/voucher/${t.id}">${esc(t.txn_no)}</a>`,
     `<span class="mono">${esc(t.txn_date)}</span>`,
@@ -234,6 +236,7 @@ app.get('/', async (c) => {
     `<span class="ta-r ${t.direction === 'payment' ? 'neg' : ''}">${money(t.amount)}</span>`,
     `<span class="muted">${esc(t.description || '')}</span>`,
     `<span class="mono muted">${esc(t.reference_no || '')}</span>`,
+    attachChip('txn', Number(t.id), files.get(Number(t.id)) || 0),
     `<a class="btn btn-sm" href="/finance/voucher/${t.id}">Voucher</a>`,
   ])
 
@@ -339,7 +342,7 @@ app.get('/', async (c) => {
   ${card(
     'Cash register — every voucher',
     table(
-      ['Voucher', 'Date', 'Type', 'Account', 'Category', 'Amount', 'Description', 'Reference', ''],
+      ['Voucher', 'Date', 'Type', 'Account', 'Category', 'Amount', 'Description', 'Reference', 'Files', ''],
       txnRows,
       { cls: 'cash-reg', empty: 'No vouchers recorded yet.', align: [5] }
     ),
@@ -580,6 +583,7 @@ app.get('/voucher/:id', async (c) => {
     await setPref(db, uid, 'paper_m', String(paper.margin))
   }
 
+  const files = await listAttachments(db, 'txn', id)
   const html = voucherHtml(
     {
       voucherNo: t.txn_no,
@@ -599,7 +603,9 @@ app.get('/voucher/:id', async (c) => {
       farmName,
       createdBy: t.created_by || 'system',
       lang: lang(c),
-      paperBar: paperBar(paper, `/finance/voucher/${id}`, lang(c)),
+      paperBar:
+        paperBar(paper, `/finance/voucher/${id}`, lang(c)) +
+        `<a href="/attachments/txn/${id}" style="display:inline-block;margin:0 6px;padding:6px 12px;border:1px solid #bbb;border-radius:6px;color:#111;text-decoration:none;font-size:12px">📎 ${files.length ? `${files.length} ` : ''}${lang(c) === 'ar' ? 'مرفقات' : 'Attachments'}</a>`,
     },
     c.req.query('auto') === '1',
     paper

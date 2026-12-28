@@ -4,6 +4,7 @@ import { layout, kpi, card, table, bar, bi } from '../lib/layout'
 import { money, fmtNum, pct, esc, today, LIVE_SQL, num, r2 } from '../lib/util'
 import { financialDashboard, opsKpis, batchRollup, animalRollup } from '../lib/reports'
 import { monthRange, flashBox } from '../lib/ui'
+import { expiryStats } from '../lib/stock'
 
 const app = new Hono<Env>()
 
@@ -47,6 +48,29 @@ app.get('/', async (c) => {
     `SELECT COUNT(*) AS n FROM treatments WHERE status='active' AND date(start_date) <= date('now','-10 day')`
   ).first<any>()
   if (num(staleTreat?.n) > 0) alerts.push({ tone: 'warn', text: `${num(staleTreat?.n)} treatment(s) open over 10 days — review outcome`, href: '/vet' })
+
+  // Cheques: a post-dated cheque that passes its date unremarked is how a farm
+  // ends up bounced and blacklisted.
+  const chequeDue = await db.prepare(
+    `SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN due_date < date('now') THEN 1 ELSE 0 END),0) AS late
+     FROM cheques WHERE status IN ('received','deposited','issued','delivered') AND due_date <= date('now','+7 day')`
+  ).first<any>()
+  if (num(chequeDue?.n) > 0) {
+    alerts.push({
+      tone: num(chequeDue?.late) > 0 ? 'bad' : 'warn',
+      text: `${num(chequeDue?.n)} cheque(s) due within 7 days${num(chequeDue?.late) > 0 ? `, ${num(chequeDue?.late)} already late` : ''}`,
+      href: '/cheques?tab=due',
+    })
+  }
+
+  // Expiry: the money already lost, and the money about to be.
+  const exp = await expiryStats(db)
+  if (exp.expired > 0) {
+    alerts.push({ tone: 'bad', text: `${exp.expired} batch(es) expired in store — ${money(exp.expiredValue)} to write off`, href: '/stock' })
+  }
+  if (exp.soon > 0) {
+    alerts.push({ tone: 'warn', text: `${exp.soon} batch(es) expiring within 30 days — use them first`, href: '/stock' })
+  }
 
   if (!fin.bs.balanced) alerts.push({ tone: 'bad', text: `Ledger out of balance by ${money(fin.bs.diff)} — investigate`, href: '/accounting' })
 

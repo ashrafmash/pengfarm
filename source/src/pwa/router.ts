@@ -84,7 +84,13 @@ export async function navigate(
 async function deliver(res: Response, opened?: Window | null): Promise<void> {
   const type = res.headers.get('content-type') || ''
   if (type.includes('text/html')) {
-    const html = await res.text()
+    // A page opened as its own document (a voucher, a pay slip) has to find the
+    // stylesheets by itself: a blob URL has no directory to resolve "/static/"
+    // against, so the asset path is made absolute here.
+    const html = (await res.text()).replace(
+      /(href|src)="\/static\//g,
+      (_m, attr: string) => `${attr}="${location.origin}${ASSET_BASE}`
+    )
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }))
     if (opened) opened.location.href = url
     else window.open(url, '_blank')
@@ -92,14 +98,27 @@ async function deliver(res: Response, opened?: Window | null): Promise<void> {
   }
   const blob = await res.blob()
   const name = fileName(res) || 'download'
+  const objectUrl = URL.createObjectURL(blob)
+
+  // Something the browser can show — a photo of an invoice, a PDF of a supplier
+  // document — belongs in the tab that was just opened, so the user can look at
+  // it. Forcing a download makes them hunt for it in the phone's Downloads
+  // folder, which is not what "view the attachment" means.
+  const viewable = /^(image\/|application\/pdf)/.test(type) || /^(image\/|application\/pdf)/.test(blob.type)
+  if (opened && viewable) {
+    opened.location.href = objectUrl
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 120000)
+    return
+  }
+
   const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
+  a.href = objectUrl
   a.download = name
   a.rel = 'noopener'
   document.body.appendChild(a)
   a.click()
   a.remove()
-  setTimeout(() => URL.revokeObjectURL(a.href), 20000)
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 20000)
   if (opened) opened.close()
 }
 
@@ -153,11 +172,13 @@ async function onClick(event: MouseEvent): Promise<void> {
   if (url.origin !== location.origin) return
   const appPath = toAppPath(url.pathname) + url.search
   event.preventDefault()
-  if (appPath.startsWith('/export/')) {
-    // A print report has to open as its own document so it can call print();
-    // the window is opened now, inside the click, or the browser blocks it.
-    const wantTab = a.getAttribute('target') === '_blank' || appPath.startsWith('/export/print')
-    const win = wantTab ? window.open('', '_blank') : null
+  // Two kinds of link must not swap the page: an export (it is a file or a print
+  // document) and anything the markup marks target="_blank" — a voucher, a pay
+  // slip, an attached file. The window is opened here, inside the click, or the
+  // browser blocks it.
+  const wantTab = a.getAttribute('target') === '_blank' || appPath.startsWith('/export/')
+  if (wantTab) {
+    const win = window.open('', '_blank')
     const rt = runtime!
     const { res } = await send(rt, appPath, initFor('GET'))
     if (rt.db.dirty) await rt.save()

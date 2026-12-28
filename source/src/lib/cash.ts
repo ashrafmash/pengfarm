@@ -38,6 +38,7 @@ export const CASH_CATS: CashCat[] = [
   { key: 'medicine_purchase', label: 'Medicine purchase — paid now', labelAr: 'شراء أدوية — دفع نقدي', dir: 'payment', kind: 'operating', defaultCounter: A.MED_INV, invoice: 'medicine' },
   { key: 'supplier_payment', label: 'Supplier payment (against payable)', labelAr: 'دفعة لمورد (على حساب الدائنين)', dir: 'payment', kind: 'operating', defaultCounter: A.AP },
   { key: 'salaries', label: 'Salaries & wages', labelAr: 'أجور ومرتبات', dir: 'payment', kind: 'operating', defaultCounter: A.OVERHEAD },
+  { key: 'employee_advance', label: 'Advance to a worker (recovered from wages)', labelAr: 'سلفة لعامل (بتتخصم من المرتب)', dir: 'payment', kind: 'operating', defaultCounter: A.EMP_ADV },
   { key: 'utilities', label: 'Utilities (water, electricity)', labelAr: 'مرافق (كهرباء ومياه)', dir: 'payment', kind: 'operating', defaultCounter: A.OVERHEAD },
   { key: 'rent', label: 'Rent', labelAr: 'إيجار', dir: 'payment', kind: 'operating', defaultCounter: A.OVERHEAD },
   { key: 'maintenance', label: 'Maintenance & repairs', labelAr: 'صيانة وإصلاحات', dir: 'payment', kind: 'operating', defaultCounter: A.OVERHEAD },

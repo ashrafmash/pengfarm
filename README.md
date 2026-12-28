@@ -2,7 +2,9 @@
 
 برنامج إدارة مزرعة تسمين، نسخة الموبايل. يشتغل من المتصفح على التليفون، ويتثبّت على الشاشة الرئيسية، ويشتغل من غير إنترنت. البيانات كلها محفوظة على التليفون نفسه.
 
-The same farm management program as the desktop build (v6.2), rebuilt so it runs entirely in the phone's browser: no server, no installation file, no internet connection needed after the first load.
+The same farm management program as the desktop build, rebuilt so it runs entirely in the phone's browser: no server, no installation file, no internet connection needed after the first load.
+
+**Version 6.3** adds four things a working cattle farm needs: cheques, attachments, batch and expiry on medicines and feed, and workers with attendance and wages.
 
 **Open the app:** https://ashrafmash.github.io/pengfarm/
 
@@ -40,7 +42,17 @@ This is the only way data leaves the phone. There is no automatic upload.
 
 ## What is in it
 
-Dashboard · Animals · Weights · Feed · Veterinary · Purchases · Sales · Cash & Treasury (receipt / payment / transfer vouchers with printed A5 vouchers) · Cost allocation · Accounting (journal, trial balance, income statement, balance sheet, cash flow, cash-basis P&L) · Reports · Master data · Opening-balance and animal-register import · Users and roles (owner / manager / accountant / vet / viewer) · Settings (backup, restore, print paper size, language).
+Dashboard · Animals · Weights · Feed · Veterinary · **Batches & expiry** · **Workers & wages** · Purchases · Sales · Cash & Treasury (receipt / payment / transfer vouchers with printed A5 vouchers) · **Cheques** · Cost allocation · Accounting (journal, trial balance, income statement, balance sheet, cash flow, cash-basis P&L) · Reports · Master data · Opening-balance and animal-register import · Users and roles (owner / accountant / vet) · Settings (backup, restore, print paper size, language).
+
+## What 6.3 adds
+
+**Cheques.** Buying animals and feed in Egypt often happens on a post-dated cheque, and a cheque is a promise, not money. An incoming cheque waits in *1030 Cheques under collection* and an outgoing one in *2010 Post-dated cheques issued*; only collection and clearance touch the bank, so the cash figures stay true. Each state that moves money posts one entry, the cheque carries the number of every entry it produced, and the screen has a due report for the next seven days plus anything already late.
+
+**Attachments.** A photo or a file on a purchase invoice, a cash voucher, a sale, a veterinary treatment, a cheque or a payroll run — so a supplier dispute has paper behind it. A photo is shrunk in the phone before it is stored (1400 px, JPEG) so twenty invoices still fit in a backup you can move. The files live inside the database, which means they travel inside the backup file.
+
+**Batches and expiry.** Every feed and medicine receipt can carry a batch number and an expiry date. An issue always takes the nearest expiry first, the movement records the batch it came from, a treatment shows the vial it drew from, and *Batches & expiry* lists what is expiring and what has already expired, with the money at risk.
+
+**Workers and wages.** A register of workers on a day rate or a monthly salary, a daily attendance sheet, advances (an asset, not an expense), and a payroll run that posts **one** entry: wages to 1900 Overhead Control so the monthly cost allocation still capitalises them into the animals, advances recovered, deductions, and the net out of the chosen account. Every worker gets a printable pay slip.
 
 Excel export and a printable PDF report on every screen. Arabic and English, right-to-left layout.
 
@@ -83,7 +95,9 @@ node tests/e2e.mjs                          # end-to-end test in Chrome
 
 **البيانات فين:** كل حاجة — الحيوانات والأوزان والأعلاف والبيطري والمشتريات والمبيعات والسندات والقيود — متخزنة على التليفون بس، جوه تخزين المتصفح للموقع ده. مفيش سيرفر ومفيش رفع لأي مكان. لو مسحت بيانات الموقع من المتصفح، البيانات بتتمسح.
 
-**النسخة الاحتياطية:** من الإعدادات ← «تنزيل نسخة احتياطية الآن» بيطلع ملف JSON فيه كل الجداول. احفظه في درايف أو على الكمبيوتر. وللرجوع: الإعدادات ← «استعادة من نسخة احتياطية»، وبيطلب منك تكتب اسم المزرعة قبل ما يمسح أي حاجة، وبياخد نسخة أمان من اللي على التليفون الأول.
+**الجديد في ٦.٣:** الشيكات (داخلة وخارجة بحالاتها، وكل حالة بتحرك فلوس بتعمل قيد — والشيك مش نقدية لحد ما يتحصّل)، والمرفقات (صورة أو ملف على أي مستند، وبتتصغّر قبل الحفظ وبتسافر جوه النسخة الاحتياطية)، والصلاحية والتشغيلات (رقم التشغيلة وتاريخ الانتهاء على الأعلاف والأدوية، والصرف بياخد الأقرب انتهاءً الأول)، والعمال والمرتبات (حضور يومي وسلف ومسير مرتبات بقيد واحد وقسيمة راتب لكل عامل).
+
+**النسخة الاحتياطية:** من الإعدادات ← «تنزيل نسخة احتياطية الآن» بيطلع ملف JSON فيه كل الجداول، ومعاهم المرفقات. احفظه في درايف أو على الكمبيوتر. وللرجوع: الإعدادات ← «استعادة من نسخة احتياطية»، وبيطلب منك تكتب اسم المزرعة قبل ما يمسح أي حاجة، وبياخد نسخة أمان من اللي على التليفون الأول.
 
 **مهم:** الموبايل مش بيتزامن مع نسخة الكمبيوتر. كل واحد ليه دفاتره لوحده، والنقل بينهم بالنسخة الاحتياطية.
 

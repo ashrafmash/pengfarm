@@ -7,6 +7,7 @@ import { flashBox } from '../lib/ui'
 import { A } from '../lib/coa'
 import { postEntry } from '../lib/posting'
 import { nextSeq } from '../lib/util'
+import { attachmentPanel, listAttachments } from '../lib/attachments'
 
 const app = new Hono<Env>()
 
@@ -30,6 +31,8 @@ app.get('/', async (c) => {
   ).all<any>()
 
   const suppliers = await db.prepare(`SELECT id,code,name,type FROM suppliers WHERE is_active=1 ORDER BY name`).all<any>()
+  const feedItems = await db.prepare(`SELECT id,name,unit FROM feed_items WHERE is_active=1 ORDER BY name`).all<any>()
+  const medItems = await db.prepare(`SELECT id,name,unit FROM medicines WHERE is_active=1 ORDER BY name`).all<any>()
 
   const invRows = (invoices.results || []).map((i: any) => [
     `<span class="mono">${esc(i.invoice_no)}</span>`,
@@ -42,6 +45,7 @@ app.get('/', async (c) => {
     `<span class="ta-r">${money(i.paid_amount)}</span>`,
     `<span class="ta-r ${num(i.total) - num(i.paid_amount) > 0.5 ? 'neg' : ''}">${money(num(i.total) - num(i.paid_amount))}</span>`,
     `<span class="badge b-${num(i.total) - num(i.paid_amount) < 0.5 ? 'ok' : 'warn'}">${num(i.total) - num(i.paid_amount) < 0.5 ? 'Paid' : 'Open'}</span>`,
+    `<a class="btn btn-sm" href="/purchases/${i.id}">Open</a>`,
   ])
 
   const apRows = (apBySupplier.results || []).filter((s: any) => num(s.balance) > 0.5).map((s: any) => [
@@ -73,6 +77,14 @@ app.get('/', async (c) => {
           { value: 'feed', label: 'Feed' }, { value: 'medicine', label: 'Medicine / veterinary supplies' },
           { value: 'equipment', label: 'Equipment (capital)' }, { value: 'general', label: 'General / consumables' },
         ] })}
+        ${select({ name: 'stock_item', label: 'Feed or medicine item (only for those types)', options: [
+          { value: '', label: '— not a stock purchase —' },
+          ...(feedItems.results || []).map((f: any) => ({ value: `feed:${f.id}`, label: `Feed · ${f.name}` })),
+          ...(medItems.results || []).map((m: any) => ({ value: `med:${m.id}`, label: `Medicine · ${m.name}` })),
+        ], hint: 'Choosing an item puts the quantity into that store, with its batch and expiry.' })}
+        ${input({ name: 'stock_qty', label: 'Quantity into store', type: 'number', step: '0.1', min: '0' })}
+        ${input({ name: 'batch_no', label: 'Batch / lot number' })}
+        ${dateInput('expiry', 'Expiry date', '', false)}
         ${moneyInput('subtotal', 'Subtotal (EGP)', undefined, true)}
         ${moneyInput('transport', 'Transport (EGP)')}
         ${moneyInput('commission', 'Commission (EGP)')}
@@ -93,7 +105,7 @@ app.get('/', async (c) => {
   </div>
 
   ${card('Purchase invoices', table(
-    ['Invoice', 'Date', 'Supplier', 'Type', 'Subtotal', 'Additions', 'Total', 'Paid', 'Balance', 'Status'],
+    ['Invoice', 'Date', 'Supplier', 'Type', 'Subtotal', 'Additions', 'Total', 'Paid', 'Balance', 'Status', ''],
     invRows, { empty: 'No purchase invoices yet.', align: [4, 5, 6, 7, 8] }
   ), { cls: 'flush' })}
 
@@ -145,14 +157,34 @@ app.post('/new', async (c) => {
       sourceType: 'purchase', sourceId: Number(inv.meta.last_row_id),
     })
 
-    // if feed/medicine, add stock quantity via a move so inventory reflects it
-    if (cat === 'feed') {
-      const fi = await db.prepare(`SELECT id, avg_cost FROM feed_items ORDER BY id LIMIT 1`).first<any>()
-      if (fi) {
-        const stock = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN move_type='in' THEN qty ELSE -qty END),0) AS q FROM feed_moves WHERE feed_item_id=?`).bind(fi.id).first<any>()
-        const nq = r2(num(stock?.q) + 1)
-        const navg = r2((num(stock?.q) * num(fi.avg_cost) + subtotal) / Math.max(1, nq))
-        await db.prepare(`UPDATE feed_items SET avg_cost=? WHERE id=?`).bind(navg, fi.id).run()
+    // A feed or medicine purchase moves real stock. The old code added ONE unit
+    // to whichever feed item happened to be first, at the whole invoice value —
+    // which quietly corrupted both the quantity and the average cost. Now the
+    // item and the quantity are chosen on the form, and the batch and expiry go
+    // on the movement so the expiry report can see them.
+    if ((cat === 'feed' || cat === 'medicine') && b.stock_item) {
+      const [kind, rawId] = String(b.stock_item).split(':')
+      const itemId = Number(rawId)
+      const qty = n(b.stock_qty)
+      if (itemId && qty > 0) {
+        const unitCost = r2(subtotal / qty)
+        const isFeed = kind === 'feed'
+        const table = isFeed ? 'feed_items' : 'medicines'
+        const moves = isFeed ? 'feed_moves' : 'medicine_moves'
+        const fk = isFeed ? 'feed_item_id' : 'medicine_id'
+        const item = await db.prepare(`SELECT id,avg_cost FROM ${table} WHERE id=?`).bind(itemId).first<any>()
+        if (item) {
+          const stock = await db.prepare(`SELECT COALESCE(SUM(CASE WHEN move_type='in' THEN qty ELSE -qty END),0) AS q FROM ${moves} WHERE ${fk}=?`).bind(itemId).first<any>()
+          const oldQty = r2(num(stock?.q))
+          const newQty = r2(oldQty + qty)
+          const newAvg = newQty > 0 ? r2((r2(oldQty * num(item.avg_cost)) + subtotal) / newQty) : 0
+          await db.prepare(
+            `INSERT INTO ${moves} (${fk},move_date,move_type,qty,unit_cost,total_cost,ref_type,ref_id,expiry_date,batch_no,notes)
+             VALUES (?,?,'in',?,?,?,'purchase',?,?,?,?)`
+          ).bind(itemId, b.invoice_date || today(), qty, unitCost, subtotal, Number(inv.meta.last_row_id),
+                 b.expiry || null, b.batch_no || null, `Purchase invoice ${b.invoice_no}`).run()
+          await db.prepare(`UPDATE ${table} SET avg_cost=? WHERE id=?`).bind(newAvg, itemId).run()
+        }
       }
     }
 
@@ -254,6 +286,84 @@ app.post('/animals', async (c) => {
   } catch (e: any) {
     return c.redirect(`/purchases/animals?err=${encodeURIComponent(e.message)}`)
   }
+})
+
+// ---------------- INVOICE DETAIL ----------------
+// Registered LAST: '/animals' above is a real path, and a '/:id' route placed
+// before it would swallow it (Number('animals') is NaN, so the page 404s).
+app.get('/:id', async (c) => {
+  const db = c.env.DB
+  const id = Number(c.req.param('id'))
+  if (!Number.isFinite(id) || id <= 0) return c.notFound()
+  const inv = await db
+    .prepare(
+      `SELECT pi.*, s.name AS supplier_name, s.code AS supplier_code, s.phone AS supplier_phone
+       FROM purchase_invoices pi LEFT JOIN suppliers s ON s.id=pi.supplier_id WHERE pi.id=?`
+    )
+    .bind(id)
+    .first<any>()
+  if (!inv) return c.notFound()
+
+  const lines = await db.prepare(`SELECT * FROM purchase_invoice_lines WHERE invoice_id=?`).bind(id).all<any>()
+  const entry = await db
+    .prepare(`SELECT je.* FROM journal_entries je WHERE je.source_type='purchase' AND je.source_id=? ORDER BY je.id DESC LIMIT 1`)
+    .bind(id)
+    .first<any>()
+  const movements = await db
+    .prepare(
+      `SELECT 'feed' AS kind, f.name AS name, m.qty AS qty, m.unit_cost AS unit_cost, m.batch_no AS batch_no, m.expiry_date AS expiry_date
+         FROM feed_moves m JOIN feed_items f ON f.id=m.feed_item_id
+        WHERE m.ref_type='purchase' AND m.ref_id=?
+       UNION ALL
+       SELECT 'medicine' AS kind, md.name AS name, m.qty AS qty, m.unit_cost AS unit_cost, m.batch_no AS batch_no, m.expiry_date AS expiry_date
+         FROM medicine_moves m JOIN medicines md ON md.id=m.medicine_id
+        WHERE m.ref_type='purchase' AND m.ref_id=?`
+    )
+    .bind(id, id)
+    .all<any>()
+  const attachments = await listAttachments(db, 'purchase_invoice', id)
+  const row = (label: string, val: string) => `<div class="split-totals"><span class="muted">${esc(label)}</span><span>${val}</span></div>`
+  const balance = r2(num(inv.total) - num(inv.paid_amount))
+  const lineRows = (lines.results || []) as any[]
+
+  const body = `
+  ${flashBox(c)}
+  <div class="grid-23">
+    ${card('Invoice summary', `
+      <dl class="dl" style="margin-bottom:14px">
+        <dt>Invoice</dt><dd class="mono">${esc(inv.invoice_no)}</dd>
+        <dt>Date</dt><dd>${esc(inv.invoice_date)}</dd>
+        <dt>Supplier</dt><dd>${esc(inv.supplier_name || '—')}</dd>
+        <dt>Type</dt><dd>${esc(inv.category)}</dd>
+        ${inv.due_date ? `<dt>Due</dt><dd class="mono">${esc(inv.due_date)}</dd>` : ''}
+      </dl>
+      ${row('Subtotal', money(inv.subtotal))}
+      ${row('Transport', money(inv.transport))}
+      ${row('Commission', money(inv.commission))}
+      ${row('Other costs', money(inv.other_costs))}
+      ${row('<strong>Total</strong>', '<strong>' + money(inv.total) + '</strong>')}
+      ${row('Paid', money(inv.paid_amount))}
+      ${row('Balance', `<span class="${balance > 0.5 ? 'neg' : ''}">${money(balance)}</span>`)}
+      ${entry ? row('Journal entry', `<span class="mono">${esc(entry.entry_no)}</span>`) : ''}
+    `)}
+    ${card('Stock received', table(['Store', 'Item', 'Quantity', 'Unit cost', 'Batch', 'Expiry'],
+      (movements.results || []).map((m: any) => [
+        `<span class="pill">${esc(m.kind)}</span>`,
+        esc(m.name),
+        `<span class="ta-r">${fmtNum(m.qty, 1)}</span>`,
+        `<span class="ta-r">${money(m.unit_cost)}</span>`,
+        `<span class="mono">${esc(m.batch_no || '—')}</span>`,
+        `<span class="mono">${esc(m.expiry_date || '—')}</span>`,
+      ]), { empty: 'No stock lines on this invoice. For feed or medicine, choose the item when recording it so the store and the expiry report see it.', align: [2, 3] }), { cls: 'flush' })}
+  </div>
+  ${lineRows.length ? card('Invoice lines', table(['Type', 'Description', 'Qty', 'Unit cost', 'Amount'],
+    lineRows.map((l: any) => [
+      `<span class="pill">${esc(l.line_type)}</span>`, esc(l.description || ''), fmtNum(l.qty, 2), money(l.unit_cost), money(l.amount),
+    ]), { align: [2, 3, 4] }), { cls: 'flush' }) : ''}
+  ${attachmentPanel({ entityType: 'purchase_invoice', entityId: id, rows: attachments, back: `/purchases/${id}` })}
+  <a class="btn" href="/purchases">← All purchases</a>
+  `
+  return c.html(layout({ title: `Purchase ${inv.invoice_no}`, active: '/purchases', subtitle: `${inv.supplier_name || 'No supplier'} · ${money(inv.total)}`, body }))
 })
 
 export default app

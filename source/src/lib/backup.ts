@@ -15,6 +15,9 @@ export interface BackupFile {
   farm_name: string
   tables: Record<string, any[]>
   counts: Record<string, number>
+  /** Attachments ride inside `tables.attachments`; this is just the summary. */
+  attachments?: { count: number; bytes: number }
+  notes?: string[]
 }
 
 const SKIP = new Set(['sqlite_sequence', '_cf_KV', 'd1_migrations'])
@@ -31,6 +34,13 @@ export async function dumpAll(db: DB, farmName: string): Promise<BackupFile> {
     tables[t.name] = rows.results || []
     counts[t.name] = (rows.results || []).length
   }
+  // Attachments are rows in their own table, so they are already inside the
+  // dump above. The summary is written so the owner can see, from the file
+  // alone, how much of it is photos and whether the backup is still a size that
+  // moves over a phone.
+  const att = tables['attachments'] || []
+  const attBytes = att.reduce((s2: number, r: any) => s2 + (Number(r?.size) || 0), 0)
+
   return {
     app: 'cattle-farm-erp',
     // Stamped from the release constant, never hardcoded: a backup file's version
@@ -41,6 +51,12 @@ export async function dumpAll(db: DB, farmName: string): Promise<BackupFile> {
     farm_name: farmName,
     tables,
     counts,
+    attachments: { count: att.length, bytes: attBytes },
+    notes: [
+      'Attached photos and files are stored inside the attachments table, so they travel inside this file. Restoring the file restores them.',
+      'The file is plain JSON: open it in any text editor to read it.',
+      `This file carries ${att.length} attachment(s) using ${(attBytes / 1048576).toFixed(1)} MB of its size.`,
+    ],
   }
 }
 

@@ -186,20 +186,25 @@ app.get('/', async (c) => {
 })
 
 // ---------------- POST handlers ----------------
+// These are paths on the SUB-APP (mounted at /masters), so they must not repeat
+// the /masters prefix. They did, which meant every route was registered as
+// /masters/masters/supplier and the form — pointing at /masters/supplier — fell
+// through to the 404 page. Adding a supplier, customer, barn or batch from this
+// screen never worked until this was fixed.
 const handlers: [string, string, (b: any) => [string, any[]]][] = [
-  ['/masters/barn', 'barns', (b) => [
+  ['/barn', 'barns', (b) => [
     `INSERT INTO barns (code,name,capacity,notes) VALUES (?,?,?,?)`,
     [b.code, b.name, n(b.capacity), b.notes || null],
   ]],
-  ['/masters/batch', 'batches', (b) => [
+  ['/batch', 'batches', (b) => [
     `INSERT INTO batches (code,name,start_date,barn_id,supplier_id,target_weight,status,notes) VALUES (?,?,?,?,?,?,'open',?)`,
     [b.code, b.name || null, b.start_date || today(), b.barn_id ? Number(b.barn_id) : null, b.supplier_id ? Number(b.supplier_id) : null, n(b.target_weight, 450), b.notes || null],
   ]],
-  ['/masters/supplier', 'suppliers', (b) => [
+  ['/supplier', 'suppliers', (b) => [
     `INSERT INTO suppliers (code,name,type,phone,address,opening_balance) VALUES (?,?,?,?,?,?)`,
     [b.code, b.name, b.type || 'general', b.phone || null, b.address || null, n(b.opening_balance)],
   ]],
-  ['/masters/customer', 'customers', (b) => [
+  ['/customer', 'customers', (b) => [
     `INSERT INTO customers (code,name,type,phone,address,opening_balance) VALUES (?,?,?,?,?,?)`,
     [b.code, b.name, b.type || 'trader', b.phone || null, b.address || null, n(b.opening_balance)],
   ]],
