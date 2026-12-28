@@ -61,13 +61,66 @@ function initFor(method: string, body?: BodyInit | null): RequestInit {
   return { method, body: body ?? null, headers: new Headers() }
 }
 
+/**
+ * Save, or stop the screen from moving on.
+ *
+ * A save can fail: the phone is out of space, or the browser has decided this
+ * site may not write. Before 6.5 that failure was a console.error nobody sees,
+ * and the next screen appeared as if the work had been kept — the worst kind of
+ * silent loss, because the user keeps typing into a farm that is not recording.
+ *
+ * So a failed save now shows a blocking banner and the navigation does not
+ * happen. The work is still in memory; Retry writes it once the cause is gone.
+ */
+async function persist(rt: Runtime): Promise<boolean> {
+  if (!rt.db.dirty) return true
+  try {
+    await rt.save()
+    return true
+  } catch (e: any) {
+    showSaveFailure(rt, e?.message || String(e))
+    return false
+  }
+}
+
+function showSaveFailure(rt: Runtime, message: string): void {
+  let box = document.getElementById('save-failed')
+  if (!box) {
+    box = document.createElement('div')
+    box.id = 'save-failed'
+    box.className = 'save-failed'
+    document.body.appendChild(box)
+  }
+  box.textContent = ''
+  const title = document.createElement('strong')
+  title.textContent = 'لم يتم حفظ البيانات — Data not saved'
+  const detail = document.createElement('span')
+  detail.textContent =
+    'آخر تغيير لسه في الذاكرة ومش متسجل على التليفون. متكملش شغل قبل ما تحل المشكلة. ' +
+    'Last change is still in memory and is not on the phone. Do not carry on until this is fixed: ' +
+    message
+  const retry = document.createElement('button')
+  retry.className = 'btn btn-sm'
+  retry.type = 'button'
+  retry.textContent = 'حاول تاني — Retry'
+  retry.addEventListener('click', async () => {
+    try {
+      await rt.save()
+      box!.remove()
+    } catch (e: any) {
+      detail.textContent = 'Still failing: ' + (e?.message || String(e))
+    }
+  })
+  box.append(title, detail, retry)
+}
+
 export async function navigate(
   appPath: string,
   opts: { replace?: boolean; push?: boolean; method?: string; body?: BodyInit | null } = {}
 ): Promise<void> {
   const rt = runtime!
   const { res, appPath: landed } = await send(rt, appPath, initFor(opts.method || 'GET', opts.body))
-  if (rt.db.dirty) await rt.save()
+  if (!(await persist(rt))) return
   const type = res.headers.get('content-type') || ''
   if (type.includes('text/html')) {
     const html = await res.text()
@@ -158,6 +211,12 @@ function applyHtml(html: string): void {
   document.body.innerHTML = doc.body.innerHTML.replace(/<script\b[^>]*>\s*<\/script>/gi, '')
   initPage()
   window.scrollTo(0, 0)
+
+  // A screen that has just replaced the database cannot keep running on the
+  // copy it loaded: the page reloads and the program opens the new file.
+  if (doc.querySelector('meta[name="app-reload"]')) {
+    setTimeout(() => location.reload(), 1800)
+  }
 }
 
 async function onClick(event: MouseEvent): Promise<void> {
@@ -181,7 +240,10 @@ async function onClick(event: MouseEvent): Promise<void> {
     const win = window.open('', '_blank')
     const rt = runtime!
     const { res } = await send(rt, appPath, initFor('GET'))
-    if (rt.db.dirty) await rt.save()
+    if (!(await persist(rt))) {
+      win?.close()
+      return
+    }
     await deliver(res, win)
     return
   }

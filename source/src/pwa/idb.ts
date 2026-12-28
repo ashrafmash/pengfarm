@@ -65,3 +65,64 @@ export async function storageEstimate(): Promise<string> {
     return ''
   }
 }
+
+// ---------------------------------------------------------------- daily snapshots
+// One copy of the database per day, kept for a week, written before the day's
+// first edit. A manual backup is the owner remembering; this is the program
+// remembering, and it is what "put me back to yesterday" needs to exist at all.
+// The keys share the same object store as the live file, so a snapshot is one
+// atomic put and cannot be half-written.
+const SNAP = 'snap:'
+
+export interface SnapshotInfo {
+  date: string
+  bytes: number
+}
+
+function openStore(mode: IDBTransactionMode): Promise<{ db: IDBDatabase; store: IDBObjectStore }> {
+  return open().then((db) => ({ db, store: db.transaction(STORE, mode).objectStore(STORE) }))
+}
+
+export async function listSnapshots(): Promise<SnapshotInfo[]> {
+  const { db, store } = await openStore('readonly')
+  return new Promise((resolve, reject) => {
+    const out: SnapshotInfo[] = []
+    const req = store.openCursor()
+    req.onerror = () => reject(req.error)
+    req.onsuccess = () => {
+      const cursor = req.result
+      if (!cursor) {
+        db.close()
+        resolve(out.sort((a, b) => (a.date < b.date ? 1 : -1)))
+        return
+      }
+      const key = String(cursor.key)
+      if (key.startsWith(SNAP)) {
+        const value = cursor.value as Uint8Array | ArrayBuffer
+        const size = value instanceof Uint8Array ? value.byteLength : (value as ArrayBuffer).byteLength
+        out.push({ date: key.slice(SNAP.length), bytes: size })
+      }
+      cursor.continue()
+    }
+  })
+}
+
+export async function saveSnapshot(date: string, bytes: Uint8Array): Promise<void> {
+  const copy = new Uint8Array(bytes.length)
+  copy.set(bytes)
+  await tx('readwrite', (s) => s.put(copy, SNAP + date))
+}
+
+export async function readSnapshot(date: string): Promise<Uint8Array | null> {
+  const v = await tx<ArrayBuffer | Uint8Array | undefined>('readonly', (s) => s.get(SNAP + date) as IDBRequest<any>)
+  if (!v) return null
+  return v instanceof Uint8Array ? v : new Uint8Array(v)
+}
+
+/** Keep the newest `keep` snapshots and drop the rest. */
+export async function pruneSnapshots(keep = 7): Promise<void> {
+  const all = await listSnapshots()
+  for (const s of all.slice(keep)) {
+    await tx('readwrite', (st) => st.delete(SNAP + s.date) as unknown as IDBRequest<undefined>)
+  }
+}

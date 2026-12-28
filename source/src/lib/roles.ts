@@ -43,6 +43,8 @@ const ACCESS: { prefix: string; roles: Role[] }[] = [
   { prefix: '/settings/backup', roles: OWNER },
   // Restoring wipes the database, so it sits with backup under owner only.
   { prefix: '/settings/restore', roles: OWNER },
+  // Going back to a daily copy replaces everything recorded since.
+  { prefix: '/settings/snapshots', roles: OWNER },
   { prefix: '/settings', roles: ALL },
   { prefix: '/users', roles: OWNER },
   { prefix: '/imports', roles: OWNER },

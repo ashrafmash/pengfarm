@@ -32,7 +32,15 @@ import { setApp } from './lib/selfref'
 import { readCookie, writeCookie } from './lib/cookies'
 import { newRecoveryCode, setRecoveryCode, checkRecoveryCode } from './lib/recovery'
 
-export type Bindings = { DB: D1Database; SEED_DEMO?: string }
+export type Bindings = {
+  DB: D1Database
+  SEED_DEMO?: string
+  /** Daily copies on the phone. Absent in a copy that has no browser storage. */
+  SNAPSHOTS?: {
+    list: () => Promise<{ date: string; bytes: number }[]>
+    restore: (date: string) => Promise<void>
+  }
+}
 
 /**
  * Session signing key. Exactly one source: a key generated inside this install's

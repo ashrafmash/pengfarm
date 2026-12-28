@@ -434,3 +434,12 @@ html[dir="rtl"] .i18n-ar{display:inline}
 .auth-card h1{font-size:var(--f-lg);margin-bottom:6px}
 .auth-card p.s{color:var(--txt-3);font-size:12.5px;margin:0 0 var(--s-4)}
 .auth-card p{margin:0 0 var(--s-3)}
+
+/* A save that failed. Sticks to the bottom of the screen and cannot be missed:
+   the work is still in memory and not on the phone, and the user must know
+   before typing another entry. */
+.save-failed{position:fixed;inset:auto 0 0 0;z-index:9999;display:flex;flex-direction:column;gap:6px;
+  padding:14px 16px;background:#7a1f1f;color:#fff;font-size:13px;line-height:1.6;
+  box-shadow:0 -6px 24px rgba(0,0,0,.28)}
+.save-failed strong{font-size:14px}
+.save-failed .btn{align-self:flex-start;background:#fff;color:#7a1f1f;border-color:#fff;margin-top:4px}

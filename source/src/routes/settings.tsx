@@ -38,6 +38,7 @@ app.get('/', async (c) => {
   const lastName = prefs['backup_last_name'] || ''
   const due = backupDue(lastBackup, Number(interval) || 0)
   const recovery = await recoveryState(db)
+  const snapshots = c.env.SNAPSHOTS ? await c.env.SNAPSHOTS.list() : null
 
   const paperOpts = (current: string, allowDefault: boolean) =>
     (allowDefault ? `<option value=""${current === '' ? ' selected' : ''}>Automatic (A4, landscape when wide)</option>` : '') +
@@ -70,6 +71,25 @@ app.get('/', async (c) => {
         <input id="farm_name" name="farm_name" type="text" value="${esc(farmName)}" placeholder="Cattle Fattening Farm"></div>
       <div class="actions"><button class="btn btn-primary" type="submit">Save</button></div>
     </form>`
+  )}
+
+  ${card(
+    'Daily copies on this phone',
+    snapshots === null
+      ? `<p class="hint">This copy of the program does not keep daily copies — that needs the browser storage the phone build has.</p>`
+      : `${snapshots.length
+          ? `<p class="hint" style="margin:0 0 12px">The program keeps the last seven days by itself: the copy as it stood when you first opened it that day, written before any edit. If a day went wrong, put the farm back to the morning it started.</p>
+             <div class="tbl-wrap"><table><thead><tr><th>Day</th><th class="ta-r">Size</th><th></th></tr></thead><tbody>
+             ${snapshots.map((s) => `<tr>
+               <td class="mono">${esc(s.date)}</td>
+               <td class="ta-r muted">${(s.bytes / 1048576).toFixed(1)} MB</td>
+               <td><form method="post" action="/settings/snapshots/restore" style="margin:0"
+                 onsubmit="return confirm('Put the farm back to how it stood on the morning of ${esc(s.date)}? Everything recorded since then is replaced.')">
+                 <input type="hidden" name="date" value="${esc(s.date)}">
+                 <button class="btn btn-sm" type="submit">Go back to this day</button></form></td>
+             </tr>`).join('')}
+             </tbody></table></div>`
+          : `<p class="hint">No daily copy yet. One is written the first time you open the program on a new day, so tomorrow morning there will be one here.</p>`}`
   )}
 
   ${card(
@@ -469,6 +489,40 @@ app.post('/recovery', async (c) => {
         <div class="actions"><a class="btn btn-primary" href="/settings">Done</a></div>`
       )}`,
     })
+  )
+})
+
+// ---------------- return to a daily copy ----------------
+app.post('/snapshots/restore', async (c) => {
+  const db = c.env.DB
+  const user = c.get('user') as any
+  const b = await formBody(c)
+  const date = String(b.date || '').trim()
+  if (!c.env.SNAPSHOTS) {
+    return c.redirect('/settings?err=' + encodeURIComponent('This copy of the program does not keep daily copies.'))
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    return c.redirect('/settings?err=' + encodeURIComponent('Pick a day from the list.'))
+  }
+  try {
+    await c.env.SNAPSHOTS.restore(date)
+  } catch (e: any) {
+    return c.redirect('/settings?err=' + encodeURIComponent(e.message))
+  }
+  await db
+    .prepare(`INSERT INTO audit_log (user_id,user_name,action,entity,entity_id,detail) VALUES (?,?,?,?,?,?)`)
+    .bind(user?.uid ?? 0, user?.name ?? 'system', 'restore', 'snapshot', 0, `went back to the daily copy of ${date}`)
+    .run()
+  return c.html(
+    `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+<meta name="app-reload" content="1">
+<title>Back to ${esc(date)}</title>
+<link rel="stylesheet" href="/static/app.css"></head>
+<body><div class="auth-wrap"><div class="auth-card">
+<h1>The farm is back to the morning of ${esc(date)}</h1>
+<p class="s">Everything recorded after that copy was written has been replaced. The program reloads itself now.</p>
+<p class="s">If this was not what you wanted, the copy you were on before is not kept — use your backup file.</p>
+</div></div></body></html>`
   )
 })
 
