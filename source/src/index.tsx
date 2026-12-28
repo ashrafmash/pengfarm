@@ -254,13 +254,15 @@ function loginPage(msg = '', demo = true): string {
 <link rel="stylesheet" href="/static/fonts.css">
 <link rel="stylesheet" href="/static/app.css">
 <style>
-body{display:grid;place-items:center;min-height:100vh;background:radial-gradient(circle at 50% 0%,#1b2432 0%,#0e1116 60%)}
-.login{width:380px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:30px}
+body{display:grid;place-items:center;min-height:100vh;background:var(--bg);color:var(--txt);
+  font-family:var(--font-sans)}
+.login{width:380px;max-width:100%;background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r-lg);padding:30px;box-shadow:var(--sh-2)}
 .login h1{font-size:18px;margin-bottom:4px}
-.login p.s{color:var(--txt3);font-size:12.5px;margin:0 0 22px}
-.creds{margin-top:16px;padding:11px 13px;background:var(--bg2);border:1px solid var(--line);
-  border-radius:8px;font-size:11.5px;color:var(--txt2);line-height:1.7}
-.creds b{color:var(--gold)}
+.login p.s{color:var(--txt-3);font-size:12.5px;margin:0 0 22px}
+.creds{margin-top:16px;padding:11px 13px;background:var(--surface-2);border:1px solid var(--line);
+  border-radius:var(--r-sm);font-size:11.5px;color:var(--txt-2);line-height:1.7}
+.creds b{color:var(--brand)}
 </style></head><body>
 <form class="login" method="post" action="/login">
   <div class="brand" style="border:0;padding:0 0 18px">
@@ -366,10 +368,12 @@ function setupPage(msg = ''): string {
 <link rel="stylesheet" href="/static/fonts.css">
 <link rel="stylesheet" href="/static/app.css">
 <style>
-body{display:grid;place-items:center;min-height:100vh;background:radial-gradient(circle at 50% 0%,#1b2432 0%,#0e1116 60%)}
-.setup{width:430px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:30px}
+body{display:grid;place-items:center;min-height:100vh;background:var(--bg);color:var(--txt);
+  font-family:var(--font-sans);padding:20px}
+.setup{width:430px;max-width:100%;background:var(--surface);border:1px solid var(--line);
+  border-radius:var(--r-lg);padding:30px;box-shadow:var(--sh-2)}
 .setup h1{font-size:18px;margin-bottom:4px}
-.setup p.s{color:var(--txt3);font-size:12.5px;margin:0 0 20px}
+.setup p.s{color:var(--txt-3);font-size:12.5px;margin:0 0 20px}
 </style></head><body>
 <form class="setup" method="post" action="/setup">
   <div class="brand" style="border:0;padding:0 0 16px">

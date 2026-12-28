@@ -1,7 +1,7 @@
 /* Right-to-left layout for the Arabic interface. Loaded only when dir="rtl". */
 html[dir="rtl"] body{font-family:'Cairo','Inter',system-ui,sans-serif}
 html[dir="rtl"] .sidebar{border-right:0;border-left:1px solid var(--line)}
-html[dir="rtl"] .nav-item.active{box-shadow:inset -2px 0 0 var(--gold)}
+html[dir="rtl"] .nav-item.active{box-shadow:var(--sh-1)}
 html[dir="rtl"] thead th{text-align:right}
 html[dir="rtl"] .ta-r{text-align:left}
 html[dir="rtl"] .brand-text span,

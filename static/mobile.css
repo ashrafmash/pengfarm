@@ -27,7 +27,7 @@
     transform: translateX(-101%);
     transition: transform 0.18s ease;
     border-inline-end: 1px solid var(--line);
-    box-shadow: 0 0 40px rgba(0, 0, 0, 0.6);
+    box-shadow: 0 10px 40px rgba(16, 24, 40, 0.18);
     padding-bottom: env(safe-area-inset-bottom);
   }
   html[dir='rtl'] .sidebar {
@@ -44,7 +44,7 @@
     position: fixed;
     inset: 0;
     z-index: 55;
-    background: rgba(0, 0, 0, 0.55);
+    background: rgba(17, 24, 39, 0.42);
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.18s ease;
@@ -60,16 +60,17 @@
     width: 38px;
     height: 38px;
     flex: 0 0 auto;
-    border-radius: 9px;
-    border: 1px solid var(--line2);
-    background: var(--panel2);
-    color: var(--txt);
+    border-radius: var(--r-sm);
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+    color: var(--txt-2);
     font-size: 17px;
     line-height: 1;
     cursor: pointer;
+    box-shadow: var(--sh-1);
   }
   .nav-toggle:active {
-    background: var(--line);
+    background: var(--surface-3);
   }
   .nav-item {
     padding: 10px 12px;
@@ -86,9 +87,16 @@
     align-items: center;
     flex-wrap: wrap;
   }
-  .topbar > div:first-child {
+  /* The hamburger is the first child, so :first-child never matched the title
+     block: it kept its max-content width and pushed itself onto a second row,
+     leaving the button alone on the first. Target the block that is not the
+     actions strip instead, so the title sits beside the button. */
+  .topbar > div:not(.topbar-actions) {
     flex: 1 1 auto;
     min-width: 0;
+  }
+  .topbar h1 {
+    overflow-wrap: anywhere;
   }
   .topbar h1 {
     font-size: 16px;

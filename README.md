@@ -4,7 +4,7 @@
 
 The same farm management program as the desktop build, rebuilt so it runs entirely in the phone's browser: no server, no installation file, no internet connection needed after the first load.
 
-**Version 6.3** adds four things a working cattle farm needs: cheques, attachments, batch and expiry on medicines and feed, and workers with attendance and wages.
+**Version 6.4** gives the whole program one colour system, built the way Odoo builds theirs: one deep brand colour, one teal for anything you can click, white cards on a light warm-grey page, faint borders, and the same green / amber / red for the same states on every screen. 6.3 added cheques, attachments, batch and expiry on medicines and feed, and workers with attendance and wages.
 
 **Open the app:** https://ashrafmash.github.io/pengfarm/
 
@@ -43,6 +43,16 @@ This is the only way data leaves the phone. There is no automatic upload.
 ## What is in it
 
 Dashboard · Animals · Weights · Feed · Veterinary · **Batches & expiry** · **Workers & wages** · Purchases · Sales · Cash & Treasury (receipt / payment / transfer vouchers with printed A5 vouchers) · **Cheques** · Cost allocation · Accounting (journal, trial balance, income statement, balance sheet, cash flow, cash-basis P&L) · Reports · Master data · Opening-balance and animal-register import · Users and roles (owner / accountant / vet) · Settings (backup, restore, print paper size, language).
+
+## What 6.4 adds
+
+**One look, everywhere.** Every colour, corner, space, shadow and type size is now a token defined once at the top of `static/app.css`, and every screen uses those tokens — the sidebar, the cards, the tables, the forms, the buttons, the badges, the print rules. No screen carries its own colour any more.
+
+**The palette is Odoo's, not invented.** Taken from Odoo's live stylesheet: `#714b67` as the single brand colour (the logo, the open menu entry, primary buttons), `#017e84` for anything interactive (links, focus, the open tab), white cards on a `#f7f8fa` page with `#e6e9ed` borders, and Odoo's own green, amber, red and blue for success, warning, danger and information — each as a soft fill with strong text, so a badge is readable without shouting.
+
+**Light and calm instead of dark navy.** The dark theme was hard to read in daylight and every screen mixed greys of its own. Text now measures at AA or better against its own background on every screen (checked on the rendered pages, Arabic and English, phone and desktop), and the phone's own status bar and splash screen use the same brand colour, so the app does not flash black before it opens.
+
+**Nothing else changed.** Same screens, same routes, same numbers, same vouchers, same exports. The full end-to-end suite — 49 checks on a phone viewport, 48 on a desktop — passes unchanged on the new stylesheet, and the printed vouchers and reports keep their black-on-white layout.
 
 ## What 6.3 adds
 
@@ -94,6 +104,8 @@ node tests/e2e.mjs                          # end-to-end test in Chrome
 **أول تشغيل:** البرنامج بيطلب منك تعمل حساب المالك: اسمك، اسم المزرعة (بيتطبع على السندات والتقارير)، إيميل، وكلمة سر ٨ حروف أو أكتر. مفيش مستخدم أو كلمة سر جاهزة، ومفيش بيانات تجريبية.
 
 **البيانات فين:** كل حاجة — الحيوانات والأوزان والأعلاف والبيطري والمشتريات والمبيعات والسندات والقيود — متخزنة على التليفون بس، جوه تخزين المتصفح للموقع ده. مفيش سيرفر ومفيش رفع لأي مكان. لو مسحت بيانات الموقع من المتصفح، البيانات بتتمسح.
+
+**الجديد في ٦.٤:** البرنامج بقى ليه لون واحد متناسق على كل الشاشات، على طريقة أودو: لون أساسي واحد غامق للهوية، ولون تركوازي لكل حاجة بتتضغط، وكروت بيضا على خلفية رمادي فاتح دافي، وخطوط فاصلة خفيفة، ونفس الأخضر والأصفر والأحمر لنفس الحالات في كل شاشة. كل الألوان والمسافات والحواف والظلال معرّفة مرة واحدة في `static/app.css` وكل الشاشات بتستخدمها، فمفيش شاشة بألوانها الخاصة. والواجهة بقت فاتحة وواضحة بدل الكحلي الغامق، والنص واضح على خلفيته بدرجة AA على الأقل في كل شاشة، ولون شريط الحالة في التليفون بقى نفس لون الهوية. مفيش أي تغيير في الشغل نفسه: نفس الشاشات ونفس الأرقام ونفس السندات ونفس التصدير، وكل الاختبارات (٤٩ على الموبايل و٤٨ على الكمبيوتر) نجحت زي ما هي.
 
 **الجديد في ٦.٣:** الشيكات (داخلة وخارجة بحالاتها، وكل حالة بتحرك فلوس بتعمل قيد — والشيك مش نقدية لحد ما يتحصّل)، والمرفقات (صورة أو ملف على أي مستند، وبتتصغّر قبل الحفظ وبتسافر جوه النسخة الاحتياطية)، والصلاحية والتشغيلات (رقم التشغيلة وتاريخ الانتهاء على الأعلاف والأدوية، والصرف بياخد الأقرب انتهاءً الأول)، والعمال والمرتبات (حضور يومي وسلف ومسير مرتبات بقيد واحد وقسيمة راتب لكل عامل).
 

@@ -300,7 +300,7 @@ app.get('/:id', async (c) => {
     ? `<div class="spark" style="height:120px;gap:3px;align-items:stretch">
         ${wRows.map((w: any) => {
           const h = Math.max(6, (num(w.weight) / Math.max(target, cw)) * 100)
-          return `<span title="${esc(w.weigh_date)}: ${fmtNum(w.weight)} kg" style="height:${h}%;background:linear-gradient(180deg,var(--ok),rgba(47,191,113,.3))"></span>`
+          return `<span title="${esc(w.weigh_date)}: ${fmtNum(w.weight)} kg" style="height:${h}%;background:linear-gradient(180deg,var(--ok),var(--ok-bg))"></span>`
         }).join('')}
       </div>
       <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--txt3);margin-top:6px">
