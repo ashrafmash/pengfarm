@@ -7,13 +7,16 @@ import { r2, daysBetween, num, today, LIVE_SQL } from './util'
 export type DB = D1Database
 
 const NOT_VOID = `jl.entry_id NOT IN (SELECT id FROM journal_entries WHERE status='void')`
+// A closing entry zeroes the nominal accounts at a period boundary. It is a
+// bookkeeping action, not trade, so no statement counts it as activity.
+const NOT_CLOSE = `jl.entry_id NOT IN (SELECT id FROM journal_entries WHERE source_type='close')`
 
 // ---------- account balances grouped ----------
 export async function balancesByCode(db: DB, codes: string[], from?: string, to?: string): Promise<Map<string, number>> {
   const ph = codes.map(() => '?').join(',')
   let sql = `SELECT a.code AS code, COALESCE(SUM(jl.debit-jl.credit),0) AS bal
              FROM journal_lines jl JOIN accounts a ON a.id=jl.account_id
-             WHERE a.code IN (${ph}) AND ${NOT_VOID}`
+             WHERE a.code IN (${ph}) AND ${NOT_VOID} AND ${NOT_CLOSE}`
   const b: any[] = [...codes]
   if (from) { sql += ` AND jl.entry_date>=?`; b.push(from) }
   if (to) { sql += ` AND jl.entry_date<=?`; b.push(to) }

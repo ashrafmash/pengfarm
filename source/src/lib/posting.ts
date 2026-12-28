@@ -6,6 +6,7 @@
 // ============================================================
 import { A, accountMap } from './coa'
 import { r2, nextSeq, num } from './util'
+import { assertOpen } from './periods'
 
 export interface JLine {
   code: string
@@ -43,6 +44,10 @@ export async function postEntry(db: D1Database, lines: JLine[], opts: EntryOpts)
   for (const l of clean) {
     if (!accts.has(l.code)) throw new Error(`Unknown account code: ${l.code}`)
   }
+
+  // A closed month is closed for every money path, not just the one that
+  // remembers to check: the closing entry itself is the only exception.
+  if ((opts.sourceType || '') !== 'close') await assertOpen(db, opts.date)
 
   const entryNo = await nextSeq(db, 'journal', 'JE-', 5)
   const ins = await db

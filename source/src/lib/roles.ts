@@ -45,6 +45,8 @@ const ACCESS: { prefix: string; roles: Role[] }[] = [
   { prefix: '/settings/restore', roles: OWNER },
   // Going back to a daily copy replaces everything recorded since.
   { prefix: '/settings/snapshots', roles: OWNER },
+  // The audit trail names people and what they did; owner only.
+  { prefix: '/settings/audit', roles: OWNER },
   { prefix: '/settings', roles: ALL },
   { prefix: '/users', roles: OWNER },
   { prefix: '/imports', roles: OWNER },

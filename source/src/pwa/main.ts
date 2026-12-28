@@ -6,6 +6,7 @@ import { listSnapshots, loadBytes, pruneSnapshots, readSnapshot, requestPersiste
 import { MIGRATIONS } from './migrations.generated'
 import { installRouter, navigate } from './router'
 import { BASE, toAppPath } from './base'
+import { initInstall } from './install'
 
 const MIGRATIONS_TABLE = 'd1_migrations'
 
@@ -42,6 +43,7 @@ function fail(message: string): void {
 
 async function boot(): Promise<void> {
   try {
+    initInstall()
     const SQL = await loadSqlJs()
     const saved = await loadBytes()
 

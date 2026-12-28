@@ -4,7 +4,8 @@ import { layout, card, table, kpi } from '../lib/layout'
 import { money, fmtNum, esc, num, r2, today, pct } from '../lib/util'
 import { flashBox, monthRange } from '../lib/ui'
 import { incomeStatement, balanceSheet, trialBalanceRows, cashFlow, cashBasisPL } from '../lib/reports'
-import { trialBalance, reverseEntry } from '../lib/posting'
+import { trialBalance, reverseEntry, postEntry, type JLine } from '../lib/posting'
+import { closedPeriods, closePeriod, reopenPeriod } from '../lib/periods'
 import { runDepreciation } from '../lib/services'
 import { body, n, input, select, fields, actions, dateInput, moneyInput } from '../lib/forms'
 import { readCookie } from '../lib/cookies'
@@ -21,6 +22,8 @@ const TABS = [
   { key: 'journal', label: 'General Journal' },
   { key: 'ledger', label: 'General Ledger' },
   { key: 'assets', label: 'Fixed Assets' },
+  { key: 'manual', label: 'Journal entry' },
+  { key: 'close', label: 'Close period' },
 ]
 
 app.get('/', async (c) => {
@@ -78,6 +81,61 @@ app.get('/', async (c) => {
       ${actions('Post monthly depreciation')}
     </form>
     <p class="hint">Straight-line depreciation of fixed assets, posted to Depreciation Expense (5040) and Accumulated Depreciation (1590). One run per month — duplicates are rejected.</p>`)}`
+  }
+
+  if (tab === 'manual') {
+    const accounts = await db
+      .prepare(`SELECT id, code, name, type FROM accounts WHERE is_active=1 ORDER BY code`)
+      .all<any>()
+    const opts = (accounts.results || [])
+      .map((a: any) => `<option value="${esc(a.code)}">${esc(a.code)} · ${esc(a.name)}</option>`)
+      .join('')
+    const line = (i: number) => `<tr>
+      <td><select name="code_${i}" style="min-width:220px"><option value="">—</option>${opts}</select></td>
+      <td><input name="dr_${i}" type="number" step="0.01" min="0" style="padding:4px 7px"></td>
+      <td><input name="cr_${i}" type="number" step="0.01" min="0" style="padding:4px 7px"></td>
+      <td><input name="memo_${i}" type="text" style="padding:4px 7px"></td>
+    </tr>`
+    content = `
+    <p class="hint" style="margin:0 0 14px">For an adjustment the documents cannot make: an accrual, a correction, a cost the farm paid outside the program. It posts one balanced entry like any other, appears in the trial balance and the ledger, and can be reversed from the journal. Debits must equal credits or it is refused.</p>
+    <form method="post" action="/accounting/journal">
+      <div class="grid-3">
+        ${dateInput('entry_date', 'Entry date', today())}
+        ${input({ name: 'description', label: 'Description', required: true, placeholder: 'Year-end adjustment, accrual…' })}
+      </div>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Account</th><th>Debit</th><th>Credit</th><th>Memo</th></tr></thead>
+        <tbody>${[0, 1, 2, 3, 4, 5].map(line).join('')}</tbody>
+      </table></div>
+      ${actions('Post the entry')}
+    </form>`
+  }
+
+  if (tab === 'close') {
+    const periods = await closedPeriods(db)
+    const rows = periods.map((p) => [
+      `<span class="mono">${esc(p.period)}</span>`,
+      `<span class="mono muted">${esc(String(p.closed_at || '').slice(0, 10))}</span>`,
+      esc(p.closed_by || '—'),
+      p.entry_no ? `<span class="mono">${esc(p.entry_no)}</span>` : '<span class="muted">no entry</span>',
+      `<form method="post" action="/accounting/reopen" style="margin:0" onsubmit="return confirm('Reopen ${esc(p.period)}? The closing entry is voided and the month becomes editable again.')">
+        <input type="hidden" name="period" value="${esc(p.period)}">
+        <input type="hidden" name="reason" value="reopened by the owner">
+        <button class="btn btn-sm" type="submit">Reopen</button></form>`,
+    ])
+    content = `
+    <div class="grid-2">
+      ${card('Close a month', `<form method="post" action="/accounting/close">
+        ${fields(`
+          ${input({ name: 'period', label: 'Month (YYYY-MM)', value: range.label, required: true })}
+          ${input({ name: 'notes', label: 'Note (optional)' })}
+        `)}
+        ${actions('Close the month')}
+      </form>
+      <p class="hint">Closing posts one entry that moves the month's revenue and expenses into retained earnings, then locks the month: nothing dated inside it can be posted, cancelled or edited. The income statement still shows the month's activity — the closing entry is excluded from reports and exists so the ledger itself reads clean.</p>`)}
+      ${card('Closed months', table(['Month', 'Closed', 'By', 'Entry', ''], rows, { empty: 'No month is closed yet.' }), { cls: 'flush' })}
+    </div>
+    <p class="hint">Reopening voids the closing entry and unlocks the month. Both directions are written to the audit trail.</p>`
   }
 
   if (tab === 'trial') {
@@ -392,6 +450,70 @@ app.post('/depreciation', async (c) => {
     return c.redirect(`/accounting?tab=assets&ok=${encodeURIComponent(`Depreciation posted: ${money(res.amount)} for ${b.month}.`)}`)
   } catch (e: any) {
     return c.redirect(`/accounting?err=${encodeURIComponent(e.message)}`)
+  }
+})
+
+// ---------------- manual journal entry ----------------
+app.post('/journal', async (c) => {
+  const db = c.env.DB
+  const b = await body(c)
+  const user = (c.get('user') as any)?.name || 'system'
+  try {
+    const date = String(b.entry_date || today())
+    const description = String(b.description || '').trim()
+    if (!description) throw new Error('Give the entry a description — it is what the ledger shows.')
+    const lines: JLine[] = []
+    for (let i = 0; i < 6; i++) {
+      const code = String(b[`code_${i}`] || '').trim()
+      if (!code) continue
+      const dr = n(b[`dr_${i}`])
+      const cr = n(b[`cr_${i}`])
+      if (!dr && !cr) continue
+      if (dr && cr) throw new Error(`Line ${i + 1} has both a debit and a credit. Put the amount in one column.`)
+      lines.push({ code, debit: dr, credit: cr, memo: String(b[`memo_${i}`] || '') || undefined })
+    }
+    if (lines.length < 2) throw new Error('A journal entry needs at least two lines.')
+    const dr = r2(lines.reduce((s2, l) => s2 + (l.debit || 0), 0))
+    const cr = r2(lines.reduce((s2, l) => s2 + (l.credit || 0), 0))
+    if (Math.abs(dr - cr) > 0.009) throw new Error(`Debits ${dr} do not equal credits ${cr}.`)
+    const entryId = await postEntry(db, lines, { date, description, sourceType: 'manual', createdBy: user })
+    const e = await db.prepare(`SELECT entry_no FROM journal_entries WHERE id=?`).bind(entryId).first<any>()
+    await db
+      .prepare(`INSERT INTO audit_log (user_name,action,entity,entity_id,detail) VALUES (?,?,?,?,?)`)
+      .bind(user, 'journal.manual', 'journal_entries', entryId, `${e?.entry_no || entryId} — ${description} — ${dr}`)
+      .run()
+    return c.redirect(`/accounting?tab=journal&ok=${encodeURIComponent(`Entry ${e?.entry_no || entryId} posted for ${dr}.`)}`)
+  } catch (e: any) {
+    return c.redirect(`/accounting?tab=manual&err=${encodeURIComponent(e.message)}`)
+  }
+})
+
+// ---------------- close / reopen a period ----------------
+app.post('/close', async (c) => {
+  const db = c.env.DB
+  const b = await body(c)
+  const user = (c.get('user') as any)?.name || 'system'
+  try {
+    const res = await closePeriod(c.env.DB, String(b.period || '').trim(), user, String(b.notes || ''))
+    return c.redirect(
+      `/accounting?tab=close&ok=${encodeURIComponent(
+        `${res.period} closed${res.entryNo ? `, closing entry ${res.entryNo}` : ''}. ${money(res.netToRetained)} moved to retained earnings.`
+      )}`
+    )
+  } catch (e: any) {
+    return c.redirect(`/accounting?tab=close&err=${encodeURIComponent(e.message)}`)
+  }
+})
+
+app.post('/reopen', async (c) => {
+  const db = c.env.DB
+  const b = await body(c)
+  const user = (c.get('user') as any)?.name || 'system'
+  try {
+    await reopenPeriod(c.env.DB, String(b.period || '').trim(), user, String(b.reason || ''))
+    return c.redirect(`/accounting?tab=close&ok=${encodeURIComponent(`${b.period} reopened.`)}`)
+  } catch (e: any) {
+    return c.redirect(`/accounting?tab=close&err=${encodeURIComponent(e.message)}`)
   }
 })
 

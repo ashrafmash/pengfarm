@@ -4,7 +4,18 @@
 
 The same farm management program as the desktop build, rebuilt so it runs entirely in the phone's browser: no server, no installation file, no internet connection needed after the first load.
 
-**Version 6.4** gives the whole program one colour system, built the way Odoo builds theirs: one deep brand colour, one teal for anything you can click, white cards on a light warm-grey page, faint borders, and the same green / amber / red for the same states on every screen. 6.3 added cheques, attachments, batch and expiry on medicines and feed, and workers with attendance and wages.
+**Version 6.5** is the release that makes the program safe to hand to a stranger:
+
+- **Cancel a posted invoice.** A sale or purchase invoice can now be cancelled: the animals go back to the herd with their cost intact (or out of it, if the purchase was the mistake), the stock goes back out of the store, the journal entry is voided with the reason, and the document stays with its number and a link to the reversal. It refuses when the animals have been used since, and says what is in the way.
+- **Recovery code.** No email, no server — so the owner is shown a recovery code once, at first run, and can set a new password with it from the sign-in screen. Only its hash is stored, and it travels inside every backup.
+- **Daily copies.** The program keeps the last seven days by itself and Settings has a "go back to this day" button.
+- **A save that cannot fail silently.** If the phone refuses the write, a blocking banner says so and the screen does not move on.
+- **Manual journal entry and period close**, so an accountant can post an adjustment and lock a month without breaking the ledger.
+- **Statement of account** for any customer or supplier, printable.
+- **Audit trail screen** over the table the program was already writing.
+- **Install on this phone** button, in Settings and on the sign-in screen.
+
+6.4 gave the whole program one colour system, built the way Odoo builds theirs. 6.3 added cheques, attachments, batch and expiry on medicines and feed, and workers with attendance and wages.
 
 **Open the app:** https://ashrafmash.github.io/pengfarm/
 
@@ -114,3 +125,36 @@ node tests/e2e.mjs                          # end-to-end test in Chrome
 **مهم:** الموبايل مش بيتزامن مع نسخة الكمبيوتر. كل واحد ليه دفاتره لوحده، والنقل بينهم بالنسخة الاحتياطية.
 
 **الترخيص:** MIT — حر الاستخدام والتعديل لأي مزرعة.
+
+
+---
+
+## Building this repository
+
+The published site is the output of `source/`, and `public/` is the shell it is
+built from, so the live files can be reproduced exactly:
+
+```bash
+cd source
+npm install                                 # hono, sql.js, esbuild, puppeteer-core
+node scripts/build.mjs --base=/pengfarm/    # writes source/dist/
+node scripts/serve.mjs --port=4173 --base=/pengfarm/   # serves it the way Pages does
+```
+
+Then copy `source/dist/.` to the repository root (that is what `scripts/publish.sh`
+does) and commit. The service worker's cache name is a hash of the built files,
+so every release invalidates the old cache by itself.
+
+### Tests
+
+Every test runs against the built app in a real Chrome at a phone's size. Start
+`scripts/serve.mjs` in another terminal first; each script prints PASS or FAIL
+per check and exits non-zero if anything failed.
+
+```bash
+node tests/cancel.mjs     # cancel/reverse a posted sale and purchase, with figures
+node tests/recover.mjs    # the offline recovery code
+node tests/safety.mjs     # daily copies, and a save that fails
+node tests/books.mjs      # manual entry, closed periods, statement, audit trail
+node tests/e2e-63.mjs     # the 6.3 feature suite
+```

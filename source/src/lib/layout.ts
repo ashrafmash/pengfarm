@@ -110,6 +110,20 @@ export function layout(opts: {
 </html>`
 }
 
+/**
+ * "Install on this phone" — one button, wired by the page runtime.
+ *
+ * Rendered on the sign-in screen and in Settings. The runtime hides it when the
+ * program is already running from the home screen, and it never appears in the
+ * sidebar, so a desktop screen is not cluttered with a phone instruction.
+ */
+export function installBox(cls = ''): string {
+  return `<div class="install-box ${cls}" data-install-box style="display:none">
+    <button class="btn btn-primary" type="button" data-install-app>ثبّت على الموبايل · Install on this phone</button>
+    <p class="hint" data-install-help hidden style="margin:8px 0 0"></p>
+  </div>`
+}
+
 export function kpi(label: string, value: string, opts: { sub?: string; tone?: string; icon?: string } = {}): string {
   return `<div class="kpi ${opts.tone ? 'k-' + opts.tone : ''}">
     <div class="kpi-label">${opts.icon ? `<span class="kpi-ico">${opts.icon}</span>` : ''}${esc(label)}</div>

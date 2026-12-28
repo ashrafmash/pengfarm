@@ -3,6 +3,7 @@
 // They have to run again after every screen the runtime swaps in, which is why
 // they are a function here instead of a script tag the browser executes once.
 import { toAppPath } from './base'
+import { wireInstall } from './install'
 
 /**
  * Shrink a photo in the page before it is uploaded.
@@ -52,6 +53,9 @@ const kb = (n: number): string => (n < 1048576 ? `${Math.round(n / 1024)} KB` : 
 export function initPage(): void {
   // A drawer left open would survive the screen swap; close it first.
   document.body.classList.remove('nav-open')
+
+  // The install button, on every screen that carries one (sign-in, Settings).
+  wireInstall()
   document.querySelectorAll('[data-nav-toggle]').forEach((node) => {
     node.addEventListener('click', () => document.body.classList.toggle('nav-open'))
   })

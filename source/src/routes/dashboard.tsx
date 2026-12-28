@@ -165,12 +165,12 @@ app.get('/', async (c) => {
               )
               .join('')}</div>
             <div><p class="hint" style="margin:0 0 10px">${bi(
-              'Every step is optional to explore, but doing them in order means the reports are right from day one. The full guide is in QUICKSTART-AR.md / QUICKSTART-EN.md in the program folder.',
+              'Every step is optional to explore, but doing them in order means the reports are right from day one. Your work is saved on this phone as you go, and the program keeps the last seven days in Settings, so nothing you type today is lost.',
               // The file names are Latin and sit inside an Arabic sentence: without
               // isolation marks the bidi algorithm reorders the surrounding words
               // and the two names run together. U+2066 … U+2069 pin each name to
               // left-to-right, so the sentence reads correctly around them.
-              'كل خطوة اختيارية للتجربة، لكن ترتيبها بيخلي التقارير صح من أول يوم. الدليل الكامل في \u2066QUICKSTART-AR.md\u2069 و \u2066QUICKSTART-EN.md\u2069 جوه مجلد البرنامج.'
+              'كل خطوة اختيارية للتجربة، لكن ترتيبها بيخلي التقارير صح من أول يوم. شغلك بيتحفظ على التليفون أول بأول، والبرنامج بيحتفظ بآخر سبع أيام في الإعدادات، فمفيش حاجة تكتبها النهارده بتضيع.',
             )}</p>
             <form method="post" action="/settings/onboarded"><button class="btn" type="submit">${bi('Hide this guide', 'اخفي الدليل')}</button></form></div>
           </div>`,

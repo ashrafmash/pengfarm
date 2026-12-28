@@ -1,6 +1,6 @@
 import { Hono } from 'hono'
 import type { Env } from '../index'
-import { layout, card } from '../lib/layout'
+import { layout, card, installBox } from '../lib/layout'
 import { esc } from '../lib/util'
 import { body } from '../lib/forms'
 import { flashBox } from '../lib/ui'
@@ -123,6 +123,19 @@ app.get('/', async (c) => {
      <div class="split-totals"><span class="muted">Your data</span><span>stays on this phone, inside this browser</span></div>
      <p class="hint" style="margin-top:10px">If something looks wrong, download the diagnostics file and send it with a short note of what you were doing. It holds the version, table counts and the last errors — no names, no amounts.</p>
      <div class="actions"><a class="btn" href="/settings/diagnostics">Download diagnostics</a></div>`
+  )}
+
+  ${card(
+    'Install on this phone',
+    `<p class="hint" style="margin:0 0 12px">The program can sit on the home screen like any other app: its own icon, no address bar, and it opens without a connection. Your data stays exactly where it is — installing does not move or copy anything.</p>
+     ${installBox()}
+     <p class="hint" style="margin-top:10px">If the button does nothing, your browser has no install dialog: the steps appear when you press it.</p>`
+  )}
+
+  ${card(
+    'Audit trail',
+    `<p class="hint" style="margin:0 0 12px">Every action that matters is written down as it happens: logins created, invoices cancelled, payroll voided, restores, recovery codes issued. The table was already being written — this is the screen that shows it.</p>
+     <div class="actions"><a class="btn" href="/settings/audit">Open the audit trail</a></div>`
   )}
 
   ${card(
@@ -493,6 +506,43 @@ app.post('/recovery', async (c) => {
 })
 
 // ---------------- return to a daily copy ----------------
+// ---------------- audit trail ----------------
+app.get('/audit', async (c) => {
+  const db = c.env.DB
+  const action = c.req.query('action') || ''
+  const rows = await db
+    .prepare(
+      `SELECT * FROM audit_log ${action ? 'WHERE action LIKE ?' : ''} ORDER BY id DESC LIMIT 400`
+    )
+    .bind(...(action ? [`%${action}%`] : []))
+    .all<any>()
+  const actions = await db.prepare(`SELECT action, COUNT(*) AS n FROM audit_log GROUP BY action ORDER BY n DESC`).all<any>()
+
+  const body = `
+    <form class="filter-bar" method="get" action="/settings/audit">
+      <div class="field"><label for="action">Action</label>
+        <input id="action" name="action" value="${esc(action)}" placeholder="sale.cancel"></div>
+      <button class="btn btn-primary" type="submit">Filter</button>
+      <a class="btn" href="/settings/audit">All</a>
+    </form>
+    <div class="tbl-wrap"><table>
+      <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Record</th><th>Detail</th></tr></thead>
+      <tbody>
+      ${(rows.results || []).map((r: any) => `<tr>
+        <td class="mono muted">${esc(String(r.ts || '').replace('T', ' ').slice(0, 16))}</td>
+        <td>${esc(r.user_name || '—')}</td>
+        <td><span class="pill">${esc(r.action)}</span></td>
+        <td class="mono muted">${esc(r.entity || '')}${r.entity_id ? ' #' + esc(r.entity_id) : ''}</td>
+        <td>${esc(r.detail || '')}</td>
+      </tr>`).join('')}
+      </tbody>
+    </table></div>
+    ${(rows.results || []).length ? '' : '<div class="empty">Nothing recorded yet.</div>'}
+    <p class="hint">The newest 400 entries. ${(actions.results || []).length} kinds of action are recorded on this copy.</p>
+  `
+  return c.html(layout({ title: 'Audit trail', active: '/settings', subtitle: 'Who did what, and when', body }))
+})
+
 app.post('/snapshots/restore', async (c) => {
   const db = c.env.DB
   const user = c.get('user') as any

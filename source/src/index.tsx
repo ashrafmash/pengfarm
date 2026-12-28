@@ -4,7 +4,7 @@ import { createSessionCookie, readSession, clearSession, hashPassword, verifyPas
 import { guard as roleGuard, navRoles } from './lib/roles'
 import { getSetting, esc } from './lib/util'
 import { seedDemoData } from './lib/seed'
-import { layout } from './lib/layout'
+import { layout, installBox } from './lib/layout'
 import { btn, page } from './lib/ui'
 import { toArabicPage } from './lib/i18n'
 import { ensureCsrfToken, csrfFailed, injectCsrfFields } from './lib/csrf'
@@ -287,6 +287,7 @@ body{display:grid;place-items:center;min-height:100vh;background:var(--bg);color
   <div class="field" style="margin-bottom:18px"><label for="password">Password</label>
     <input id="password" name="password" type="password" value="${demo ? 'farm1234' : ''}" required></div>
   <button class="btn btn-primary" style="width:100%;justify-content:center;padding:10px">Sign in</button>
+  <div style="margin-top:14px">${installBox()}</div>
   <div class="creds">${demo ? 'Demo credentials<br><b>owner@farm.local</b> / <b>farm1234</b>' : ''}</div>
   <p class="s" style="margin-top:14px;font-size:12.5px"><a href="/recover">Forgot your password?</a> — use the recovery code you saved when this copy was set up.</p>
 </form></body></html>`

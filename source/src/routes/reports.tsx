@@ -11,6 +11,124 @@ import { A } from '../lib/coa'
 
 const app = new Hono<Env>()
 
+// ---------------- STATEMENT OF ACCOUNT ----------------
+// A printable document, not a screen: the customer or supplier gets it, and it
+// has to add up from an opening balance to a closing one, line by line, the way
+// a paper statement does.
+app.get('/statement', async (c) => {
+  const db = c.env.DB
+  const type = c.req.query('type') === 'supplier' ? 'supplier' : 'customer'
+  const id = Number(c.req.query('id') || 0)
+  const range = monthRange(c.req.query('month'))
+  const from = c.req.query('from') || range.from
+  const to = c.req.query('to') || range.to
+
+  const parties = await db
+    .prepare(`SELECT id, code, name FROM ${type === 'supplier' ? 'suppliers' : 'customers'} ORDER BY name`)
+    .all<any>()
+  const party = id
+    ? await db
+        .prepare(`SELECT * FROM ${type === 'supplier' ? 'suppliers' : 'customers'} WHERE id=?`)
+        .bind(id)
+        .first<any>()
+    : null
+
+  interface Line { date: string; doc: string; what: string; debit: number; credit: number }
+  let opening = 0
+  let lines: Line[] = []
+
+  if (party) {
+    const openingBalance = num(party.opening_balance)
+    if (type === 'customer') {
+      const inv = await db
+        .prepare(`SELECT invoice_no AS doc, invoice_date AS date, net_revenue AS amount FROM sale_invoices WHERE customer_id=? AND status='posted'`)
+        .bind(id)
+        .all<any>()
+      const paid = await db
+        .prepare(
+          `SELECT txn_no AS doc, txn_date AS date, amount FROM transactions
+           WHERE counterparty_type='customer' AND counterparty_id=? AND direction='receipt'
+             AND approval_status<>'reversed'`
+        )
+        .bind(id)
+        .all<any>()
+      const all: Line[] = [
+        ...(inv.results || []).map((r: any) => ({ date: String(r.date), doc: String(r.doc), what: 'Sale invoice', debit: r2(num(r.amount)), credit: 0 })),
+        ...(paid.results || []).map((r: any) => ({ date: String(r.date), doc: String(r.doc), what: 'Collection received', debit: 0, credit: r2(num(r.amount)) })),
+      ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+      opening = r2(openingBalance + all.filter((l) => l.date < from).reduce((s2, l) => s2 + l.debit - l.credit, 0))
+      lines = all.filter((l) => l.date >= from && l.date <= to)
+    } else {
+      const inv = await db
+        .prepare(`SELECT invoice_no AS doc, invoice_date AS date, total AS amount FROM purchase_invoices WHERE supplier_id=? AND status='posted'`)
+        .bind(id)
+        .all<any>()
+      const paid = await db
+        .prepare(
+          `SELECT txn_no AS doc, txn_date AS date, amount FROM transactions
+           WHERE counterparty_type='supplier' AND counterparty_id=? AND direction='payment'
+             AND approval_status<>'reversed'`
+        )
+        .bind(id)
+        .all<any>()
+      const all: Line[] = [
+        ...(inv.results || []).map((r: any) => ({ date: String(r.date), doc: String(r.doc), what: 'Purchase invoice', debit: 0, credit: r2(num(r.amount)) })),
+        ...(paid.results || []).map((r: any) => ({ date: String(r.date), doc: String(r.doc), what: 'Payment made', debit: r2(num(r.amount)), credit: 0 })),
+      ].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
+      opening = r2(-openingBalance + all.filter((l) => l.date < from).reduce((s2, l) => s2 + l.credit - l.debit, 0))
+      lines = all.filter((l) => l.date >= from && l.date <= to)
+    }
+  }
+
+  let running = opening
+  const rows = lines.map((l) => {
+    running = r2(running + (type === 'customer' ? l.debit - l.credit : l.credit - l.debit))
+    return [
+      `<span class="mono">${esc(l.date)}</span>`,
+      `<span class="mono">${esc(l.doc)}</span>`,
+      esc(l.what),
+      l.debit ? `<span class="ta-r">${money(l.debit)}</span>` : '<span class="ta-r muted">—</span>',
+      l.credit ? `<span class="ta-r">${money(l.credit)}</span>` : '<span class="ta-r muted">—</span>',
+      `<span class="ta-r">${money(running)}</span>`,
+    ]
+  })
+  const closing = r2(running)
+
+  const picker = `<form class="filter-bar" method="get" action="/reports/statement">
+    <div class="field"><label for="type">Party</label>
+      <select id="type" name="type">
+        <option value="customer"${type === 'customer' ? ' selected' : ''}>Customer</option>
+        <option value="supplier"${type === 'supplier' ? ' selected' : ''}>Supplier</option>
+      </select></div>
+    <div class="field"><label for="id">Account</label>
+      <select id="id" name="id">${(parties.results || []).map((p: any) => `<option value="${p.id}"${Number(p.id) === id ? ' selected' : ''}>${esc(p.code)} · ${esc(p.name)}</option>`).join('')}</select></div>
+    <div class="field"><label for="from">From</label><input id="from" type="date" name="from" value="${esc(from)}"></div>
+    <div class="field"><label for="to">To</label><input id="to" type="date" name="to" value="${esc(to)}"></div>
+    <button class="btn btn-primary" type="submit">Show</button>
+  </form>`
+
+  const body = party
+    ? `${picker}
+      <div class="card"><div class="card-body">
+        <div class="split-totals"><span class="muted">Statement for</span><span><strong>${esc(party.name)}</strong> · ${esc(party.code)}</span></div>
+        <div class="split-totals"><span class="muted">Period</span><span class="mono">${esc(from)} → ${esc(to)}</span></div>
+        <div class="split-totals"><span class="muted">Opening balance</span><span>${money(opening)}</span></div>
+      </div></div>
+      ${card('Movements', table(['Date', 'Document', 'What', 'Debit', 'Credit', 'Balance'], rows, {
+        empty: 'No movements in this period.',
+        align: [3, 4, 5],
+      }), { cls: 'flush' })}
+      <div class="card"><div class="card-body">
+        <div class="split-totals"><span class="muted">Opening balance</span><span>${money(opening)}</span></div>
+        <div class="split-totals"><span><strong>Closing balance</strong></span><span><strong>${money(closing)}</strong></span></div>
+        <p class="hint">${type === 'customer' ? 'What this customer owes the farm at the end of the period.' : 'What the farm owes this supplier at the end of the period.'} A cancelled invoice is not in these figures.</p>
+        <div class="actions"><a class="btn" target="_blank" rel="noopener" href="/export/print?path=${encodeURIComponent(`/reports/statement?type=${type}&id=${id}&from=${from}&to=${to}`)}">Print / save as PDF</a></div>
+      </div></div>`
+    : `${picker}${card('Pick an account', '<p class="hint">Choose a customer or supplier above to print their statement of account.</p>')}`
+
+  return c.html(layout({ title: 'Statement of account', active: '/reports', subtitle: 'What a customer or supplier owes, from one date to another', body }))
+})
+
 const TABS = [
   { key: 'animals', label: 'Animal profitability' },
   { key: 'batches', label: 'Batch profitability' },
@@ -20,6 +138,7 @@ const TABS = [
   { key: 'feed', label: 'Feed analysis' },
   { key: 'vet', label: 'Veterinary analysis' },
   { key: 'cycle', label: 'Fattening cycle' },
+  { key: 'statement', label: 'Statement of account' },
 ]
 
 app.get('/', async (c) => {

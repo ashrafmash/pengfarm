@@ -443,3 +443,8 @@ html[dir="rtl"] .i18n-ar{display:inline}
   box-shadow:0 -6px 24px rgba(0,0,0,.28)}
 .save-failed strong{font-size:14px}
 .save-failed .btn{align-self:flex-start;background:#fff;color:#7a1f1f;border-color:#fff;margin-top:4px}
+
+/* The install offer: a button and, when the browser has no install dialog, the
+   two taps that do the same thing. Never in the sidebar. */
+.install-box{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.install-box .hint{font-size:11.5px;line-height:1.7;color:var(--txt-3)}
