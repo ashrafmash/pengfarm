@@ -121,7 +121,7 @@ app.get('/', async (c) => {
     `<div class="split-totals"><span class="muted">Version</span><span>${esc(VERSION)} · released ${esc(RELEASE_DATE)}</span></div>
      <div class="split-totals"><span class="muted">Licence</span><span>${esc(LICENCE)} — free to use, change and pass on, with no warranty</span></div>
      <div class="split-totals"><span class="muted">Your data</span><span>stays on this phone, inside this browser</span></div>
-     <p class="hint" style="margin-top:10px">If something looks wrong, download the diagnostics file and send it with a short note of what you were doing. It holds the version, table counts and the last errors — no names, no amounts.</p>
+     <p class="hint" style="margin-top:10px">If something looks wrong, download the diagnostics file and send it with a short note of what you were doing. It holds the version, the table counts and the last errors, with no names and no amounts.</p>
      <div class="actions"><a class="btn" href="/settings/diagnostics">Download diagnostics</a></div>`
   )}
 
@@ -142,8 +142,7 @@ app.get('/', async (c) => {
     'Your account',
     `<div class="split-totals"><span class="muted">Name</span><span>${esc(user?.name || '')}</span></div>
      <div class="split-totals"><span class="muted">Role</span><span>${esc(user?.role || '')}</span></div>
-     <div class="split-totals"><span class="muted">Password</span><span>the owner can reset anyone's from the Users screen; yours is changed here with the recovery code below</span></div>
-     <p class="hint" style="margin-top:10px">Forgot it? On the sign-in screen choose <strong>Forgot your password?</strong> and enter the recovery code.</p>`
+     <p class="hint" style="margin-top:10px">The owner can reset anyone's password from the Users screen. Yours is changed with the recovery code below, or from “Forgot your password?” on the sign-in screen.</p>`
   )}
 
   ${card(

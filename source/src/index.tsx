@@ -464,7 +464,7 @@ app.post('/setup', async (c) => {
   await setRecoveryCode(c.env.DB, email, code)
   await c.env.DB
     .prepare(`INSERT INTO audit_log (user_id,user_name,action,entity,entity_id,detail) VALUES (?,?,?,?,?,?)`)
-    .bind(Number(res.meta.last_row_id), name, 'create', 'recovery_code', Number(res.meta.last_row_id), 'recovery code issued at first run')
+    .bind(Number(res.meta.last_row_id), name, 'create', 'recovery_code', Number(res.meta.last_row_id), 'recovery code issued')
     .run()
   return c.html(recoveryCodePage(code, name))
 })
