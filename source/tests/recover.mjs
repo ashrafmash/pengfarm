@@ -13,6 +13,12 @@ import { rmSync } from 'node:fs'
 const BASE = process.env.BASE || 'http://localhost:4173/pengfarm/'
 const PROFILE = process.env.PROFILE || '/tmp/pf-recover-profile'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// VIEW=desktop runs the same suite at a laptop size; the default is the phone.
+const VIEW = process.env.VIEW || 'mobile'
+const VIEWPORT =
+  VIEW === 'desktop'
+    ? { width: 1440, height: 900 }
+    : { width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 
 const results = []
 function check(name, ok, detail = '') {
@@ -59,7 +65,7 @@ async function main() {
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   })
   const page = await browser.newPage()
-  await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await page.setViewport(VIEWPORT)
   const errors = []
   page.on('dialog', (d) => d.accept().catch(() => {}))
   page.on('pageerror', (e) => errors.push(e.message))

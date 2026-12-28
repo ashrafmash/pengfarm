@@ -406,6 +406,7 @@ body{display:grid;place-items:center;min-height:100vh;background:var(--bg);color
   <div class="field" style="margin-bottom:18px"><label for="password2">Repeat the password</label>
     <input id="password2" name="password2" type="password" required minlength="8"></div>
   <button class="btn btn-primary" style="width:100%;justify-content:center;padding:10px">Create account and sign in</button>
+  <div style="margin-top:14px">${installBox()}</div>
   <p class="hint" style="margin-top:14px"><span class="i18n-en">You can change this password later on the Users screen, and switch between العربية and English any time from the top bar.</span><span class="i18n-ar" lang="ar">تقدر تغيّر كلمة السر بعد كده من شاشة المستخدمين، وتقدر تبدّل بين العربي والإنجليزي من الشريط اللي فوق.</span></p>
 </form></body></html>`
 }

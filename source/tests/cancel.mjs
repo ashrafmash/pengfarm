@@ -18,6 +18,12 @@ import { rmSync } from 'node:fs'
 const BASE = process.env.BASE || 'http://localhost:4173/pengfarm/'
 const PROFILE = process.env.PROFILE || '/tmp/pf-cancel-profile'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+// VIEW=desktop runs the same suite at a laptop size; the default is the phone.
+const VIEW = process.env.VIEW || 'mobile'
+const VIEWPORT =
+  VIEW === 'desktop'
+    ? { width: 1440, height: 900 }
+    : { width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true }
 
 const results = []
 function check(name, ok, detail = '') {
@@ -131,13 +137,20 @@ async function main() {
     args: ['--no-sandbox', '--disable-dev-shm-usage'],
   })
   const page = await browser.newPage()
-  await page.setViewport({ width: 412, height: 915, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+  await page.setViewport(VIEWPORT)
   const errors = []
   // The cancel forms ask "are you sure?" — accept it, the way a person would.
   page.on('dialog', (d) => d.accept().catch(() => {}))
   page.on('pageerror', (e) => errors.push(e.message))
+  page.on('response', (r) => {
+    // GitHub Pages answers every deep link with 404.html — the app shell — so a
+    // document-level 404 on a navigation is how the site is built, not a fault.
+    if (r.status() >= 400 && r.request().resourceType() !== 'document') errors.push(`${r.status()} ${r.url()}`)
+  })
   page.on('console', (m) => {
-    if (m.type() === 'error') errors.push('console: ' + m.text())
+    // "Failed to load resource" repeats the response listener above, which can
+    // tell a real missing file from Pages' 404.html shell; this cannot.
+    if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push('console: ' + m.text())
   })
 
   try {
