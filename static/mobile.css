@@ -91,8 +91,12 @@
      block: it kept its max-content width and pushed itself onto a second row,
      leaving the button alone on the first. Target the block that is not the
      actions strip instead, so the title sits beside the button. */
+  /* Basis 0, not auto: a wrapping flex line breaks on each item's hypothetical
+     size, so a long subtitle pushed the title block onto its own row and left
+     the menu button alone above it. With a zero basis the title keeps the row
+     and wraps its own text inside the space that is left. */
   .topbar > div:not(.topbar-actions) {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     min-width: 0;
   }
   .topbar h1 {

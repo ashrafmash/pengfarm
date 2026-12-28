@@ -68,14 +68,21 @@ export interface BS {
 export async function balanceSheet(db: DB, asOf: string): Promise<BS> {
   const m = await balancesByCode(
     db,
-    [A.CASH, A.BANK, A.PETTY, A.AR, A.FEED_INV, A.MED_INV, A.LIVESTOCK, A.OVERHEAD,
-     A.FA_EQ, A.FA_BLD, A.ACC_DEP, A.AP, A.LOANS, A.ACCRUED, A.ADVANCES,
+    // Every account a posting can land on has to be here. 1030, 1110 and 2010
+    // arrived with the cheques and wages work in 6.3 and were left out, so a
+    // farm holding a cheque saw a balance sheet that did not add up (and the
+    // dashboard's "out of balance" alert) even though the ledger itself balanced.
+    [A.CASH, A.BANK, A.PETTY, A.CHEQUES_IN, A.AR, A.EMP_ADV, A.FEED_INV, A.MED_INV,
+     A.LIVESTOCK, A.OVERHEAD,
+     A.FA_EQ, A.FA_BLD, A.ACC_DEP, A.AP, A.CHEQUES_OUT, A.LOANS, A.ACCRUED, A.ADVANCES,
      A.CAPITAL, A.PARTNER, A.DRAWINGS, A.RETAINED,
      A.REV_CATTLE, A.REV_OTHER, A.REV_MISC, A.COGS, A.MORTALITY, A.GAE, A.SELLING, A.DEP_EXP, A.INTEREST],
     undefined, asOf
   )
   const cash = r2(num(m.get(A.CASH)) + num(m.get(A.BANK)) + num(m.get(A.PETTY)))
-  const ar = num(m.get(A.AR))
+  // A cheque in hand is money owed to the farm, and an advance to a worker is
+  // money owed by the worker: both are receivables, both were missing before.
+  const ar = r2(num(m.get(A.AR)) + num(m.get(A.CHEQUES_IN)) + num(m.get(A.EMP_ADV)))
   const feedInv = num(m.get(A.FEED_INV))
   const medInv = num(m.get(A.MED_INV))
   const livestock = num(m.get(A.LIVESTOCK))
@@ -85,7 +92,8 @@ export async function balanceSheet(db: DB, asOf: string): Promise<BS> {
   const fixedNet = r2(fixedGross - accDep)
   const totalAssets = r2(cash + ar + feedInv + medInv + livestock + unallocated + fixedNet)
 
-  const ap = r2(-num(m.get(A.AP)))
+  // A post-dated cheque the farm issued is money it owes, the same as a payable.
+  const ap = r2(-num(m.get(A.AP)) - num(m.get(A.CHEQUES_OUT)))
   const loans = r2(-num(m.get(A.LOANS)))
   const accrued = r2(-num(m.get(A.ACCRUED)))
   const advances = r2(-num(m.get(A.ADVANCES)))
